@@ -1046,6 +1046,30 @@
             return `${carga}${quant}`;
         }
 
+        // Progressão manual: alterna entre aumento de carga e de reps.
+        function aplicarEstrategiaProgressao(exIdx, tipo) {
+            const ex = treinoAtivoExecucao?.exercicios?.[exIdx];
+            const pres = ex?.prescricao;
+            if (!ex || !pres || pres.semCarga || pres.tempo) return;
+            const cfg = ex.seriesConfig || [];
+            const anterior = pres.ult?.ex?.series || [];
+            cfg.forEach((s, i) => {
+                const estado = garantirEstadoSerie(exIdx, i);
+                const prev = anterior[i] || anterior[anterior.length - 1] || {};
+                const repsBase = parseInt(prev.reps, 10) || pres.faixa.min || 10;
+                const cargaBase = parseFloat(prev.carga) || parseFloat(pres.carga) || 0;
+                if (tipo === 'carga') {
+                    estado.carga = String(Math.max(0.5, Math.round((cargaBase * 1.025) * 2) / 2));
+                    estado.reps = String(repsBase);
+                } else {
+                    estado.carga = String(cargaBase || '');
+                    estado.reps = String(Math.min(repsBase + 1, pres.faixa.max || repsBase + 1));
+                }
+                estado.concluida = false;
+            });
+            renderizarExerciciosExecucao();
+        }
+
         function renderizarPainelPrescricao(ex, exIdx) {
             const pres = ex.prescricao;
             if (!pres) return '';
@@ -1053,6 +1077,19 @@
             const faixaTxt = pres.faixa.min === pres.faixa.max ? `${fmtNum(pres.faixa.min)}${un}` : `${fmtNum(pres.faixa.min)}–${fmtNum(pres.faixa.max)}${un}`;
             const metaTxt = pres.semCarga || pres.tempo ? faixaTxt : (pres.carga ? `${fmtNum(pres.carga)} kg × ${faixaTxt}` : faixaTxt);
             const rpeTxt = pres.rpeAlvo ? ` • RPE alvo ${fmtNum(pres.rpeAlvo)}` : '';
+            const opcoesProgressao = (!pres.semCarga && !pres.tempo && pres.ult) ? `
+                <div class="grid grid-cols-2 gap-2 pt-2">
+                    <button type="button" onclick="aplicarEstrategiaProgressao(${exIdx}, 'carga')" class="text-left rounded-xl border border-af-orange/40 bg-orange-950/20 p-2.5 hover:border-af-orange">
+                        <div class="text-[9px] font-black uppercase text-af-orange">Opção 1 • Carga</div>
+                        <div class="text-xs font-bold text-white">+ ~2,5% de carga</div>
+                        <div class="text-[10px] text-slate-400">Mantém reps da sessão anterior</div>
+                    </button>
+                    <button type="button" onclick="aplicarEstrategiaProgressao(${exIdx}, 'reps')" class="text-left rounded-xl border border-emerald-500/40 bg-emerald-950/20 p-2.5 hover:border-emerald-500">
+                        <div class="text-[9px] font-black uppercase text-emerald-400">Opção 2 • Reps</div>
+                        <div class="text-xs font-bold text-white">+ 1 repetição</div>
+                        <div class="text-[10px] text-slate-400">Mantém carga da sessão anterior</div>
+                    </button>
+                </div>` : '';
 
             let anterior;
             if (!pres.ult) {
@@ -1105,6 +1142,7 @@
                         <div class="text-[10px] font-black uppercase tracking-wider text-af-orange">🎯 Meta de hoje (automática)</div>
                         <div class="text-base font-black text-white">${escapeHtml(metaTxt)}<span class="text-xs text-slate-300 font-bold">${rpeTxt}</span></div>
                         ${motivos}${dica}
+                        ${opcoesProgressao}
                     </div>
                 </div>`;
         }
