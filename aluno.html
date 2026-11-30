@@ -609,6 +609,7 @@
                     <div>
                         <h3 class="font-bold text-sm text-slate-100">${escapeHtml(t.nome)}</h3>
                         <p class="text-[10px] text-slate-400">${t.exercicios ? t.exercicios.length : 0} exercício(s) prescrito(s)</p>
+                        ${rotuloProximaSessao(t) ? `<p class="text-[10px] text-af-orange font-bold mt-0.5">Próxima: ${rotuloProximaSessao(t)}</p>` : ''}
                     </div>
                     <span class="bg-af-orange text-black font-black px-3.5 py-2 rounded-xl text-xs">Iniciar →</span>
                 </div>
@@ -618,10 +619,10 @@
         function iniciarTreino(treinoId) {
             prepararAudioContext();
             solicitarPermissaoNotificacoes(false);
-            treinoAtivoExecucao = alunoDados.treinos.find(t => t.id === treinoId);
-            if (!treinoAtivoExecucao) return;
+            const treinoBase = alunoDados.treinos.find(t => t.id === treinoId);
+            if (!treinoBase) return;
+            treinoAtivoExecucao = montarTreinoEfetivo(treinoBase);
             progressoExecucao = {};
-            estrategiaProgressao = {};
             document.getElementById('titulo-treino-execucao').innerText = treinoAtivoExecucao.nome;
             document.getElementById('sec-lista-treinos').classList.add('hidden');
             document.getElementById('sec-resumo-treino').classList.add('hidden');
@@ -811,11 +812,8 @@
             return { ok: faltando.length === 0, faltando };
         }
 
-        // ===== Histórico da última sessão + Guia de progressão =====
-        let estrategiaProgressao = {};   // { [exIdx]: 'A' | 'B' } — escolha do aluno (sobrescreve a sugerida)
-        let cacheGuiaProgressao = {};    // recalculado a cada renderização
-
-        function fmtNum(n) { return Number.isInteger(n) ? String(n) : String(n).replace('.', ','); }
+        // ===== Histórico da sessão anterior =====
+        function fmtNum(n) { return Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10).replace('.', ','); }
         function arredondarMeioKg(v) { return Math.round(v * 2) / 2; }
 
         function parseFaixaReps(txt, padraoMin = 10, padraoMax = 12) {
@@ -841,147 +839,273 @@
             return `${dataTxt} • há ${dias} dias`;
         }
 
-        // Última sessão registrada daquele exercício (qualquer treino), com a data
+        // Última sessão registrada daquele exercício (em qualquer treino), com a data
         function buscarUltimaSessaoExercicio(nomeExercicio) {
             const hist = Array.isArray(alunoDados?.historico) ? alunoDados.historico : [];
             const alvo = String(nomeExercicio || '').trim().toLowerCase();
             for (let i = hist.length - 1; i >= 0; i--) {
                 const ex = (hist[i]?.exerciciosRealizados || []).find(e => String(e.nome || '').trim().toLowerCase() === alvo);
-                if (ex && Array.isArray(ex.series) && ex.series.length) return { data: hist[i].data, ex };
+                if (ex && Array.isArray(ex.series) && ex.series.length) return { data: hist[i].data, ex, sessao: hist[i] };
             }
             return null;
         }
 
+        // ===== Periodização =====
+        // Modelo 3 do material: sessões 1–6 = Força, Hipertrofia, Resistência, Força, Hipertrofia, Resistência.
+        // O ciclo é contado por treino (A, B, C...): na 1ª vez do treino A = Força, na 2ª = Hipertrofia, etc.
+        const FASES_ONDULATORIA = {
+            forca:       { id: 'forca',       nome: 'Força pura',  min: 4,  max: 6,  emoji: '🏋️' },
+            hipertrofia: { id: 'hipertrofia', nome: 'Hipertrofia', min: 8,  max: 12, emoji: '💪' },
+            resistencia: { id: 'resistencia', nome: 'Resistência', min: 12, max: 15, emoji: '🔥' },
+            adaptacao:   { id: 'adaptacao',   nome: 'Adaptação',   min: 10, max: 15, emoji: '🌱' }
+        };
+        const CICLO_ONDULATORIA = ['forca', 'hipertrofia', 'resistencia', 'forca', 'hipertrofia', 'resistencia'];
+        // RPE-alvo de trabalho por nível (iniciante mais conservador)
+        const RPE_ALVO_NIVEL = { iniciante: 7, intermediario: 8, avancado: 8.5 };
+        // Iniciante: "intensidade mais baixa (10 a 15 RM) na fase inicial"
+        const SEMANAS_ADAPTACAO_INICIANTE = 4;
+        // Volume semanal relativo à semana 1 (série prescrita = semana 1). Derivado dos gráficos do material:
+        // intermediário 15→25 em 5 semanas + 1 de recuperação (10); avançado 20→34 em 8 semanas + 1 de recuperação (10).
+        const FATORES_VOLUME = {
+            intermediario: [1, 1.2, 1.4, 1.53, 1.67, 0.67],
+            avancado: [1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 0.5]
+        };
+        const MAX_SERIES_EXTRAS = 3;      // teto de séries acima do prescrito, por exercício
+        const RPE_FADIGA_SEMANA = 9.3;    // RPE médio dos últimos 7 dias a partir do qual o volume para de subir
+
+        function fatorVolumeSemana(nivel, semana) {
+            if (nivel === 'iniciante') {
+                // 5→15 séries semanais: +1–2 a cada 2 semanas (≈ +25%), teto 2x, recuperação nas semanas 15–16
+                const pos = ((semana - 1) % 16) + 1;
+                if (pos >= 15) return { fator: 0.6, recuperacao: true };
+                return { fator: Math.min(1 + 0.25 * Math.floor((pos - 1) / 2), 2), recuperacao: false };
+            }
+            const arr = FATORES_VOLUME[nivel] || FATORES_VOLUME.intermediario;
+            const pos = (semana - 1) % arr.length;
+            return { fator: arr[pos], recuperacao: pos === arr.length - 1 };
+        }
+
+        function inicioDiaLocal(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
+        function parseDataISO(txt) {
+            const m = String(txt || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+            return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
+        }
+
+        function contextoPeriodizacao(treino) {
+            const pf = (alunoDados && alunoDados.perfil && typeof alunoDados.perfil === 'object') ? alunoDados.perfil : {};
+            const nivelInformado = ['iniciante', 'intermediario', 'avancado'].includes(pf.nivel);
+            const nivel = nivelInformado ? pf.nivel : 'intermediario';
+            const ctx = { nivel, nivelInformado, ondulatoria: pf.periodizacao === 'ondulatoria', rpeAlvo: RPE_ALVO_NIVEL[nivel] };
+            if (!ctx.ondulatoria) return ctx;
+
+            const hoje0 = inicioDiaLocal(new Date());
+            const inicio = parseDataISO(pf.periodizacaoInicio) || hoje0;
+            ctx.semana = Math.max(1, Math.floor((hoje0 - inicio) / (7 * 86400000)) + 1);
+
+            const hist = Array.isArray(alunoDados.historico) ? alunoDados.historico : [];
+            const feitos = hist.filter(h => (h.treinoId === treino.id || h.treinoNome === treino.nome) && new Date(h.data) >= inicio).length;
+            ctx.sessaoNum = feitos + 1;
+            ctx.posCiclo = (feitos % CICLO_ONDULATORIA.length) + 1;
+            ctx.adaptacao = nivel === 'iniciante' && ctx.semana <= SEMANAS_ADAPTACAO_INICIANTE;
+            ctx.fase = ctx.adaptacao ? FASES_ONDULATORIA.adaptacao : FASES_ONDULATORIA[CICLO_ONDULATORIA[feitos % CICLO_ONDULATORIA.length]];
+
+            // volume da semana; se o esforço da última semana foi muito alto, não sobe
+            let vol = fatorVolumeSemana(nivel, ctx.semana);
+            const limite = Date.now() - 7 * 86400000;
+            const rpes = [];
+            hist.filter(h => new Date(h.data).getTime() >= limite).forEach(h => (h.exerciciosRealizados || []).forEach(e => (e.series || []).forEach(sr => {
+                const r = parseFloat(sr.rpe); if (r > 0) rpes.push(r);
+            })));
+            ctx.rpeSemana = rpes.length >= 3 ? rpes.reduce((a, b) => a + b, 0) / rpes.length : null;
+            ctx.volumeSegurado = false;
+            if (!vol.recuperacao && ctx.semana > 1 && ctx.rpeSemana !== null && ctx.rpeSemana >= RPE_FADIGA_SEMANA) {
+                vol = fatorVolumeSemana(nivel, ctx.semana - 1);
+                ctx.volumeSegurado = true;
+            }
+            ctx.volume = vol;
+            return ctx;
+        }
+
+        function ajustarQtdSeries(base, fator) {
+            if (base <= 1) return base;
+            let n = Math.round(base * fator);
+            n = Math.min(n, base + MAX_SERIES_EXTRAS);
+            n = Math.max(n, Math.min(2, base));
+            return n;
+        }
+
+        // Carga estimada (Epley com reserva de repetições pelo RPE) → carga para as reps e RPE-alvo de hoje
+        function estimarCarga(prev, repsAlvo, rpeAlvo) {
+            const e1rms = prev.filter(sr => (parseFloat(sr.carga) || 0) > 0 && (parseInt(sr.reps, 10) || 0) > 0).map(sr => {
+                const rpe = parseFloat(sr.rpe) > 0 ? parseFloat(sr.rpe) : 8;
+                const rir = Math.min(Math.max(10 - rpe, 0), 4);
+                return parseFloat(sr.carga) * (1 + (Math.min(parseInt(sr.reps, 10), 20) + rir) / 30);
+            });
+            if (!e1rms.length) return null;
+            const e1rm = e1rms.reduce((a, b) => a + b, 0) / e1rms.length;
+            const cargaMaxPrev = Math.max(...prev.map(sr => parseFloat(sr.carga) || 0));
+            let carga = e1rm / (1 + (repsAlvo + Math.max(10 - rpeAlvo, 0)) / 30);
+            carga = Math.min(Math.max(carga, cargaMaxPrev * 0.7), cargaMaxPrev * 1.3);
+            return { carga: Math.max(arredondarMeioKg(carga), 0.5), cargaMaxPrev };
+        }
+
+        // Prescrição automática de um exercício para a sessão de hoje
+        function prescreverExercicio(ex, ctx) {
+            const cfg = ex.seriesConfig && ex.seriesConfig.length ? ex.seriesConfig : Array.from({ length: ex.qtdSeries || 4 }, (_, i) => ({ num: i + 1, metodo: 'Série Normal', repsSugeridas: '10 a 12', descanso: ex.descanso || 90 }));
+            const semCarga = exercicioSemCargaAluno(ex);
+            const tempo = cfg.some((c, i) => serieEhTempo({ ...ex, seriesConfig: cfg }, i));
+            const periodiza = ctx.ondulatoria && !semCarga && !tempo;
+            const rpeAlvo = ctx.rpeAlvo;
+            const motivos = [];
+            const ult = buscarUltimaSessaoExercicio(ex.nome);
+
+            const faixa = periodiza ? { min: ctx.fase.min, max: ctx.fase.max } : parseFaixaReps(cfg[0]?.repsSugeridas, tempo ? 30 : 10, tempo ? 45 : 12);
+            const baseSeries = cfg.length;
+            let nSeries = baseSeries;
+            if (periodiza) {
+                nSeries = ajustarQtdSeries(baseSeries, ctx.volume.fator);
+                if (nSeries !== baseSeries) motivos.push(`Volume da semana ${ctx.semana}: ${nSeries} séries (prescrito: ${baseSeries}).`);
+            }
+
+            const pres = { periodiza, faixa, nSeries, baseSeries, rpeAlvo: ex.exigeRpe === false ? null : rpeAlvo, carga: null, ult, motivos, semCarga, tempo };
+            const prev = ult ? ult.ex.series : null;
+
+            if (semCarga || tempo) {
+                // progressão simples por repetições (ou segundos)
+                if (prev) {
+                    const val = sr => tempo ? (parseFloat(sr.tempoSeg) || 0) : (parseInt(sr.reps, 10) || 0);
+                    const media = prev.reduce((a, sr) => a + val(sr), 0) / prev.length;
+                    const passo = tempo ? 5 : 1;
+                    const alvo = Math.round(media >= faixa.max ? media + passo : Math.min(media + passo, faixa.max));
+                    pres.faixa = { min: Math.max(alvo, faixa.min), max: Math.max(alvo, faixa.min) };
+                    motivos.push(`Você fez em média ${fmtNum(Math.round(media * 10) / 10)}${tempo ? ' s' : ' reps'}: hoje busque ${fmtNum(pres.faixa.min)}${tempo ? ' s' : ' reps'}.`);
+                }
+                return pres;
+            }
+
+            if (prev) {
+                const repsMid = Math.round((faixa.min + faixa.max) / 2);
+                const est = estimarCarga(prev, repsMid, rpeAlvo);
+                const rpesPrev = prev.map(sr => parseFloat(sr.rpe)).filter(v => v > 0);
+                const rpeMedio = rpesPrev.length ? rpesPrev.reduce((a, b) => a + b, 0) / rpesPrev.length : null;
+                if (est) {
+                    pres.carga = est.carga;
+                    const d = est.carga - est.cargaMaxPrev;
+                    const acao = Math.abs(d) < 0.5 ? 'manter a carga' : d > 0 ? `subir ${fmtNum(Math.round(d * 2) / 2)} kg` : `reduzir ${fmtNum(Math.round(-d * 2) / 2)} kg`;
+                    const fraseRpe = rpeMedio !== null ? `RPE médio ${fmtNum(Math.round(rpeMedio * 10) / 10)}` : 'sem RPE registrado (considerado 8)';
+                    motivos.push(`Pela sessão anterior (${fraseRpe}), para ${faixa.min}–${faixa.max} reps no RPE ${fmtNum(rpeAlvo)}: ${acao}.`);
+                    if (rpeMedio !== null && rpeMedio >= 9.5) motivos.push('A última sessão foi no limite: priorize execução limpa e não force além do RPE alvo.');
+                }
+            }
+            return pres;
+        }
+
+        // Clona o treino e aplica a prescrição automática (reps da fase, séries da semana, carga e RPE-alvo)
+        function montarTreinoEfetivo(treino) {
+            const t = JSON.parse(JSON.stringify(treino));
+            const ctx = contextoPeriodizacao(t);
+            (t.exercicios || []).forEach(ex => {
+                const pres = prescreverExercicio(ex, ctx);
+                let cfg = ex.seriesConfig && ex.seriesConfig.length ? ex.seriesConfig : Array.from({ length: ex.qtdSeries || 4 }, (_, i) => ({ num: i + 1, metodo: 'Série Normal', repsSugeridas: '10 a 12', descanso: ex.descanso || 90 }));
+                if (pres.periodiza) {
+                    while (cfg.length < pres.nSeries) cfg.push(JSON.parse(JSON.stringify(cfg[cfg.length - 1])));
+                    cfg = cfg.slice(0, pres.nSeries);
+                    cfg.forEach(c => { c.repsSugeridas = `${pres.faixa.min} a ${pres.faixa.max}`; });
+                } else if (pres.ult && (pres.semCarga || pres.tempo)) {
+                    cfg.forEach(c => { c.repsSugeridas = pres.faixa.min === pres.faixa.max ? String(pres.faixa.min) : `${pres.faixa.min} a ${pres.faixa.max}`; });
+                }
+                cfg.forEach((c, i) => { c.num = i + 1; });
+                ex.seriesConfig = cfg;
+                ex.qtdSeries = cfg.length;
+                ex.prescricao = pres;
+            });
+            t.contextoPeriodizacao = ctx;
+            return t;
+        }
+
+        function rotuloProximaSessao(t) {
+            const ctx = contextoPeriodizacao(t);
+            if (!ctx.ondulatoria) return '';
+            return `${ctx.fase.emoji} ${ctx.fase.nome} • ${ctx.fase.min}–${ctx.fase.max} RM`;
+        }
+
+        function htmlBannerPeriodizacao(ctx) {
+            if (!ctx || !ctx.ondulatoria) return '';
+            const nivelTxt = { iniciante: 'Iniciante', intermediario: 'Intermediário', avancado: 'Avançado' }[ctx.nivel] + (ctx.nivelInformado ? '' : ' (padrão)');
+            const volTxt = ctx.volume.recuperacao ? 'semana de recuperação (volume reduzido)' : ctx.volumeSegurado ? 'volume mantido (esforço alto na semana)' : `volume ×${fmtNum(Math.round(ctx.volume.fator * 100) / 100)}`;
+            return `<div class="bg-orange-950/30 border border-af-orange/40 rounded-2xl p-3 space-y-1">
+                <div class="text-[10px] font-black uppercase tracking-wider text-af-orange">🌊 Periodização ondulatória • Semana ${ctx.semana}</div>
+                <div class="text-sm font-black text-white">${ctx.fase.emoji} ${ctx.fase.nome} • ${ctx.fase.min}–${ctx.fase.max} RM</div>
+                <div class="text-[11px] text-slate-300 leading-snug">${ctx.adaptacao ? 'Fase de adaptação do iniciante (10–15 RM). ' : `Sessão ${ctx.posCiclo} de 6 do ciclo deste treino. `}${nivelTxt} • RPE alvo ${fmtNum(ctx.rpeAlvo)} • ${volTxt}.</div>
+            </div>`;
+        }
+
         function textoSerieAnterior(sr, semCarga, tempo) {
             const quant = tempo ? `${sr.tempoSeg || 0} s` : `${sr.reps || 0} reps`;
-            const carga = semCarga ? '' : ` × ${fmtNum(parseFloat(sr.carga) || 0)} kg`;
-            const rpe = sr.rpe ? ` • RPE ${fmtNum(parseFloat(sr.rpe))}` : '';
-            return `${quant}${carga}${rpe}`;
+            const carga = semCarga ? '' : `${fmtNum(parseFloat(sr.carga) || 0)} kg × `;
+            return `${carga}${quant}`;
         }
 
-        // Calcula as duas opções a partir do que foi feito + RPE. Retorna null se não há histórico.
-        function calcularGuiaProgressao(ex) {
-            const ult = buscarUltimaSessaoExercicio(ex.nome);
-            if (!ult) return null;
+        function renderizarPainelPrescricao(ex, exIdx) {
+            const pres = ex.prescricao;
+            if (!pres) return '';
+            const un = pres.tempo ? ' s' : ' reps';
+            const faixaTxt = pres.faixa.min === pres.faixa.max ? `${fmtNum(pres.faixa.min)}${un}` : `${fmtNum(pres.faixa.min)}–${fmtNum(pres.faixa.max)}${un}`;
+            const metaTxt = pres.semCarga || pres.tempo ? faixaTxt : (pres.carga ? `${fmtNum(pres.carga)} kg × ${faixaTxt}` : faixaTxt);
+            const rpeTxt = pres.rpeAlvo ? ` • RPE alvo ${fmtNum(pres.rpeAlvo)}` : '';
 
-            const semCarga = exercicioSemCargaAluno(ex);
-            const cfgSeries = ex.seriesConfig || [];
-            const tempo = cfgSeries.some((c, i) => serieEhTempo(ex, i));
-            const prev = ult.ex.series;
-
-            const valor = sr => tempo ? (parseFloat(sr.tempoSeg) || 0) : (parseInt(sr.reps, 10) || 0);
-            const rpesPrev = prev.map(sr => parseFloat(sr.rpe)).filter(v => !isNaN(v) && v > 0);
-            const rpeMedio = rpesPrev.length ? rpesPrev.reduce((a, b) => a + b, 0) / rpesPrev.length : null;
-            const mediaVal = prev.reduce((a, sr) => a + valor(sr), 0) / prev.length;
-            const faixa = parseFaixaReps(cfgSeries[0]?.repsSugeridas, tempo ? 30 : 10, tempo ? 45 : 12);
-
-            // % de aumento de carga conforme a folga (RPE). RPE >= 9: sem folga, não sobe carga.
-            const pctPorRpe = rpe => rpe === null ? 0.025 : rpe <= 7 ? 0.05 : rpe < 9 ? 0.025 : 0;
-            // passo de repetições (ou segundos) conforme a folga
-            const passoPorRpe = rpe => {
-                const base = (rpe !== null && rpe <= 7) ? 2 : 1;
-                return tempo ? base * 5 : base;
-            };
-
-            const topoFaixa = mediaVal >= faixa.max;
-            let recomendada;
-            if (rpeMedio !== null && rpeMedio >= 9) recomendada = 'B';
-            else if (topoFaixa) recomendada = 'A';
-            else if (rpeMedio !== null && rpeMedio <= 7) recomendada = 'A';
-            else recomendada = 'B';
-
-            // alvo por série (usa a série de mesmo índice da sessão anterior; se não houver, a última)
-            const total = cfgSeries.length || ex.qtdSeries || prev.length;
-            const alvos = [];
-            for (let i = 0; i < total; i++) {
-                const sr = prev[i] || prev[prev.length - 1];
-                const rpe = parseFloat(sr.rpe) > 0 ? parseFloat(sr.rpe) : rpeMedio;
-                const v = valor(sr);
-                const cargaAnt = parseFloat(sr.carga) || 0;
-                const passo = passoPorRpe(rpe);
-
-                let A, B;
-                if (semCarga) {
-                    // sem carga: A = mais repetições/tempo (mesmo descanso) | B = mesma meta com menos descanso
-                    const descAtual = parseInt(cfgSeries[i]?.descanso, 10) || 90;
-                    const novoV = Math.max(v + passo, faixa.min);
-                    A = { carga: null, alvoMin: novoV, alvoMax: Math.max(novoV, faixa.max), descanso: descAtual };
-                    B = { carga: null, alvoMin: Math.max(v, faixa.min), alvoMax: Math.max(v, faixa.min), descanso: Math.max(descAtual - 10, 15) };
+            let anterior;
+            if (!pres.ult) {
+                anterior = `<div class="text-[11px] text-slate-400 leading-snug">📊 Primeira vez registrando este exercício. ${pres.semCarga ? '' : `Escolha uma carga que feche ${faixaTxt}${pres.rpeAlvo ? ` com RPE perto de ${fmtNum(pres.rpeAlvo)}` : ''} — ela vira sua base para as próximas sessões.`}</div>`;
+            } else {
+                const ult = pres.ult, prev = ult.ex.series;
+                const temRpe = prev.some(sr => parseFloat(sr.rpe) > 0);
+                let volTotal = 0, cargaMax = 0, somaRpe = 0, nRpe = 0;
+                prev.forEach(sr => {
+                    const c = parseFloat(sr.carga) || 0, r = parseInt(sr.reps, 10) || 0;
+                    volTotal += c * r; cargaMax = Math.max(cargaMax, c);
+                    (sr.drops || []).forEach(d => { volTotal += (parseFloat(d.carga) || 0) * (parseInt(d.reps, 10) || 0); });
+                    if (parseFloat(sr.rpe) > 0) { somaRpe += parseFloat(sr.rpe); nRpe++; }
+                });
+                const linhas = prev.map((sr, i) => {
+                    const drops = (sr.drops || []).map(d => `<div class="text-[10px] text-slate-500 pl-3">↳ Drop ${d.drop}: ${fmtNum(d.carga)} kg × ${d.reps}</div>`).join('');
+                    return `<tr class="border-t border-slate-800">
+                        <td class="py-1.5 font-black text-af-orange">S${i + 1}</td>
+                        ${pres.semCarga ? '' : `<td class="py-1.5 text-center text-white font-bold">${fmtNum(parseFloat(sr.carga) || 0)} kg</td>`}
+                        <td class="py-1.5 text-center text-white font-bold">${pres.tempo ? `${sr.tempoSeg || 0} s` : `${sr.reps || 0}`}</td>
+                        ${temRpe ? `<td class="py-1.5 text-center text-slate-200 font-bold">${sr.rpe ? fmtNum(parseFloat(sr.rpe)) : '—'}</td>` : ''}
+                    </tr>${drops ? `<tr><td colspan="4">${drops}</td></tr>` : ''}`;
+                }).join('');
+                const resumo = [
+                    pres.semCarga ? '' : `Volume ${Math.round(volTotal).toLocaleString('pt-BR')} kg`,
+                    pres.semCarga ? '' : `Carga máx ${fmtNum(cargaMax)} kg`,
+                    nRpe ? `RPE médio ${fmtNum(Math.round(somaRpe / nRpe * 10) / 10)}` : '',
+                    ult.ex.alvo ? `Meta daquela sessão: ${ult.ex.alvo.carga ? fmtNum(ult.ex.alvo.carga) + ' kg × ' : ''}${ult.ex.alvo.repsMin === ult.ex.alvo.repsMax ? ult.ex.alvo.repsMin : ult.ex.alvo.repsMin + '–' + ult.ex.alvo.repsMax}` : ''
+                ].filter(Boolean).join(' • ');
+                const faseAnt = ult.sessao && ult.sessao.fase ? ` • ${escapeHtml(ult.sessao.fase)}` : '';
+                if (layoutAluno === 'compacto') {
+                    anterior = `<div class="text-[10px] font-black uppercase tracking-wider text-slate-400">📊 Sessão anterior • ${rotuloQuando(ult.data)}${faseAnt}</div>
+                        <div class="flex flex-wrap gap-1">${prev.map((sr, i) => `<span class="inline-block bg-black border border-slate-800 rounded-lg px-2 py-1 text-[10px] text-slate-200"><b class="text-af-orange">S${i + 1}</b> ${escapeHtml(textoSerieAnterior(sr, pres.semCarga, pres.tempo))}${sr.rpe ? ` • RPE ${fmtNum(parseFloat(sr.rpe))}` : ''}</span>`).join('')}</div>`;
                 } else {
-                    const pct = pctPorRpe(rpe);
-                    const novaCarga = pct > 0 && cargaAnt > 0 ? Math.max(arredondarMeioKg(cargaAnt * (1 + pct)), cargaAnt + 0.5) : cargaAnt;
-                    // ao subir a carga, espera-se perder ~1–2 reps: mira na base da faixa
-                    const perda = pct >= 0.05 ? 2 : pct > 0 ? 1 : 0;
-                    const repsA = Math.max(Math.round(v) - perda, faixa.min);
-                    A = { carga: novaCarga, alvoMin: repsA, alvoMax: Math.max(repsA, Math.min(Math.round(v), faixa.max)) };
-                    const repsB = Math.min(Math.round(v) + passo, Math.max(faixa.max, Math.round(v)));
-                    B = { carga: cargaAnt, alvoMin: repsB, alvoMax: repsB };
+                    anterior = `<div class="text-[10px] font-black uppercase tracking-wider text-slate-400">📊 Sessão anterior • ${rotuloQuando(ult.data)}${faseAnt}</div>
+                        <table class="w-full text-[11px]">
+                            <thead><tr class="text-[9px] uppercase text-slate-500"><th class="text-left font-bold">Série</th>${pres.semCarga ? '' : '<th class="font-bold">Carga</th>'}<th class="font-bold">${pres.tempo ? 'Tempo' : 'Reps'}</th>${temRpe ? '<th class="font-bold">RPE</th>' : ''}</tr></thead>
+                            <tbody>${linhas}</tbody>
+                        </table>
+                        ${resumo ? `<div class="text-[10px] text-slate-400 border-t border-slate-800 pt-1.5">${resumo}</div>` : ''}`;
                 }
-                alvos.push({ A, B, rpeAlvo: rpe });
             }
 
-            return { ult, semCarga, tempo, rpeMedio, faixa, topoFaixa, recomendada, alvos, prev };
-        }
-
-        function textoMetaOpcao(op, guia) {
-            const un = guia.tempo ? 's' : ' reps';
-            const faixa = op.alvoMin === op.alvoMax ? `${fmtNum(op.alvoMin)}${un}` : `${fmtNum(op.alvoMin)}–${fmtNum(op.alvoMax)}${un}`;
-            return guia.semCarga ? faixa : `${fmtNum(op.carga)} kg × ${faixa}`;
-        }
-
-        function definirEstrategiaProgressao(exIdx, opcao) {
-            estrategiaProgressao[exIdx] = opcao;
-            renderizarExerciciosExecucao();
-        }
-
-        function descricaoOpcao(letra, guia) {
-            const rpeTxt = guia.rpeMedio !== null ? `RPE médio ${fmtNum(Math.round(guia.rpeMedio * 10) / 10)}` : 'sem RPE registrado';
-            const a0 = guia.alvos[0];
-            if (guia.semCarga) {
-                const un = guia.tempo ? 'segundos' : 'repetições';
-                if (letra === 'A') return { titulo: guia.tempo ? 'Segurar mais tempo' : 'Mais repetições', resumo: textoMetaOpcao(a0.A, guia),
-                    texto: `Mantém o descanso e aumenta ${un}. Base: ${rpeTxt} na última sessão.` };
-                return { titulo: 'Menos descanso', resumo: `descanso ${a0.B.descanso}s`,
-                    texto: `Repete a mesma meta (${textoMetaOpcao(a0.B, guia)}) e reduz o descanso em ~10 s. Base: ${rpeTxt}.` };
-            }
-            if (letra === 'A') {
-                const semAumento = a0.A.carga === (parseFloat(guia.prev[0].carga) || 0);
-                return { titulo: 'Subir carga', resumo: textoMetaOpcao(a0.A, guia),
-                    texto: semAumento
-                        ? `Sua última sessão foi no limite (${rpeTxt}), então a carga se mantém. Só suba se a execução estiver limpa.`
-                        : `Aumenta a carga conforme a folga que você teve (${rpeTxt}) e aceita perder 1–2 reps. Mire em ${textoMetaOpcao(a0.A, guia)}.` };
-            }
-            return { titulo: 'Subir repetições', resumo: textoMetaOpcao(a0.B, guia),
-                texto: guia.topoFaixa
-                    ? `Você já está no topo da faixa (${guia.faixa.min}–${guia.faixa.max} reps). Mantém a carga e busca o mesmo número de reps com RPE menor.`
-                    : `Mantém a carga e soma repetições dentro da faixa ${guia.faixa.min}–${guia.faixa.max}. Base: ${rpeTxt}.` };
-        }
-
-        function renderizarPainelProgressao(ex, exIdx, guia) {
-            if (!guia) {
-                return `<div class="bg-black/50 border border-slate-800 rounded-xl p-2.5 text-[11px] text-slate-400">📊 Primeira vez registrando este exercício — faça com boa execução para criar sua base de comparação.</div>`;
-            }
-            const ativa = estrategiaProgressao[exIdx] || guia.recomendada;
-            const chips = guia.prev.map((sr, i) => `<span class="inline-block bg-black border border-slate-800 rounded-lg px-2 py-1 text-[10px] text-slate-200"><b class="text-af-orange">S${i + 1}</b> ${escapeHtml(textoSerieAnterior(sr, guia.semCarga, guia.tempo))}</span>`).join('');
-            const dA = descricaoOpcao('A', guia), dB = descricaoOpcao('B', guia);
-            const btn = (letra, d) => {
-                const on = ativa === letra;
-                return `<button type="button" onclick="definirEstrategiaProgressao(${exIdx}, '${letra}')" class="text-left rounded-xl p-2.5 border transition-all ${on ? 'border-af-orange bg-orange-950/40 shadow-md' : 'border-slate-800 bg-black/60 hover:border-af-orange/50'}">
-                    <div class="flex items-center justify-between gap-1">
-                        <span class="text-[10px] font-black uppercase ${on ? 'text-af-orange' : 'text-slate-300'}">${d.titulo}</span>
-                        ${guia.recomendada === letra ? '<span class="text-[8px] font-black bg-emerald-950 text-emerald-400 border border-emerald-700/60 px-1 rounded">SUGERIDA</span>' : ''}
-                    </div>
-                    <div class="text-[11px] font-bold ${on ? 'text-white' : 'text-slate-400'} mt-0.5">${escapeHtml(d.resumo)}</div>
-                </button>`;
-            };
-            const dAtiva = ativa === 'A' ? dA : dB;
+            const motivos = (pres.motivos || []).map(m => `<p class="text-[11px] text-orange-100 leading-snug">• ${escapeHtml(m)}</p>`).join('');
+            const dica = (ex.prescricao && pres.periodiza && treinoAtivoExecucao?.contextoPeriodizacao?.fase?.id === 'resistencia') ? `<p class="text-[10px] text-slate-400 leading-snug">Fase de resistência: se o personal indicou métodos de resistência muscular, aplique-os nas séries marcadas.</p>` : '';
             return `
                 <div class="bg-black/50 border border-slate-800 rounded-xl p-2.5 space-y-2">
-                    <div class="text-[10px] font-black uppercase tracking-wider text-slate-400">📊 Última sessão • ${rotuloQuando(guia.ult.data)}</div>
-                    <div class="flex flex-wrap gap-1">${chips}</div>
-                    <div class="text-[10px] font-black uppercase tracking-wider text-slate-400 pt-1">🎯 Estratégia de hoje (toque para trocar)</div>
-                    <div class="grid grid-cols-2 gap-2">${btn('A', dA)}${btn('B', dB)}</div>
-                    <p class="text-[11px] text-orange-100 leading-snug"><b class="text-af-orange">${dAtiva.titulo}:</b> ${escapeHtml(dAtiva.texto)}</p>
+                    ${anterior}
+                    <div class="border-t border-slate-800 pt-2 space-y-1">
+                        <div class="text-[10px] font-black uppercase tracking-wider text-af-orange">🎯 Meta de hoje (automática)</div>
+                        <div class="text-base font-black text-white">${escapeHtml(metaTxt)}<span class="text-xs text-slate-300 font-bold">${rpeTxt}</span></div>
+                        ${motivos}${dica}
+                    </div>
                 </div>`;
         }
 
@@ -993,21 +1117,21 @@
                 return;
             }
 
-            container.innerHTML = exercicios.map((ex, exIdx) => {
+            container.innerHTML = htmlBannerPeriodizacao(treinoAtivoExecucao.contextoPeriodizacao) + exercicios.map((ex, exIdx) => {
                 const seriesConfig = ex.seriesConfig || Array.from({ length: ex.qtdSeries || 4 }, (_, i) => ({ num: i + 1, metodo: 'Série Normal', repsSugeridas: '10 a 12', descanso: ex.descanso || 90 }));
                 const exigeRpe = ex.exigeRpe !== false;
                 const conj = ex.conjugado && ex.conjugado !== 'Nenhum' ? ex.conjugado : null;
                 const semCarga = exercicioSemCargaAluno(ex);
-                const guia = calcularGuiaProgressao(ex);
-                const opcaoAtiva = guia ? (estrategiaProgressao[exIdx] || guia.recomendada) : null;
+                const pres = ex.prescricao || null;
 
                 let seriesHtml = seriesConfig.map((s, sIdx) => {
                     const p = garantirEstadoSerie(exIdx, sIdx);
                     const metaTexto = s.repsSugeridas || '10 a 12';
                     const tempo = serieEhTempo(ex, sIdx);
-                    const alvo = guia && guia.alvos[sIdx] ? guia.alvos[sIdx][opcaoAtiva] : null;
                     const colunas = (semCarga ? 0 : 1) + 1 + (exigeRpe ? 1 : 0);
-                    const metaAtivaHtml = alvo ? `<div class="text-[10px] bg-orange-950/30 border border-af-orange/30 rounded-lg px-2 py-1 text-orange-100">🎯 Meta (${opcaoAtiva === 'A' ? descricaoOpcao('A', guia).titulo : descricaoOpcao('B', guia).titulo}): <b class="text-af-orange">${escapeHtml(textoMetaOpcao(alvo, guia))}</b>${guia.semCarga && alvo.descanso ? ` • descanso ${alvo.descanso}s` : ''}</div>` : '';
+                    const un = tempo ? ' s' : ' reps';
+                    const faixaTxt = pres ? (pres.faixa.min === pres.faixa.max ? `${fmtNum(pres.faixa.min)}${un}` : `${fmtNum(pres.faixa.min)}–${fmtNum(pres.faixa.max)}${un}`) : '';
+                    const metaAtivaHtml = pres && (pres.carga || pres.ult) ? `<div class="text-[10px] bg-orange-950/30 border border-af-orange/30 rounded-lg px-2 py-1 text-orange-100">🎯 Meta: <b class="text-af-orange">${escapeHtml(pres.carga ? `${fmtNum(pres.carga)} kg × ${faixaTxt}` : faixaTxt)}</b>${pres.rpeAlvo ? ` • RPE alvo ${fmtNum(pres.rpeAlvo)}` : ''}</div>` : '';
 
                     return `
                         <div class="bg-black/60 border ${p.concluida ? 'border-emerald-500/60 bg-emerald-950/10' : 'border-slate-800'} rounded-xl p-3 space-y-2.5">
@@ -1019,11 +1143,11 @@
                             <div class="grid ${colunas === 3 ? 'grid-cols-3' : colunas === 2 ? 'grid-cols-2' : 'grid-cols-1'} gap-2">
                                 ${semCarga ? '' : `<div>
                                     <label class="block text-[9px] text-slate-400 uppercase font-bold mb-1">Carga (kg)</label>
-                                    <input type="number" inputmode="decimal" value="${escapeHtml(p.carga)}" oninput="atualizarProgressoSerie(${exIdx}, ${sIdx}, 'carga', this.value)" placeholder="${alvo && alvo.carga ? fmtNum(alvo.carga) : '0'}" class="w-full bg-black border border-slate-800 rounded-xl p-2.5 text-white text-center font-bold text-xs">
+                                    <input type="number" inputmode="decimal" value="${escapeHtml(p.carga)}" oninput="atualizarProgressoSerie(${exIdx}, ${sIdx}, 'carga', this.value)" placeholder="${pres && pres.carga ? fmtNum(pres.carga) : '0'}" class="w-full bg-black border border-slate-800 rounded-xl p-2.5 text-white text-center font-bold text-xs">
                                 </div>`}
                                 <div>
                                     <label class="block text-[9px] text-slate-400 uppercase font-bold mb-1">${tempo ? 'TEMPO (s)' : 'REPS'} - META: ${escapeHtml(metaTexto)}</label>
-                                    <input type="number" inputmode="numeric" value="${escapeHtml(p.reps)}" oninput="atualizarProgressoSerie(${exIdx}, ${sIdx}, 'reps', this.value)" placeholder="${alvo ? fmtNum(alvo.alvoMin) : '0'}" class="w-full bg-black border border-slate-800 rounded-xl p-2.5 text-white text-center font-bold text-xs">
+                                    <input type="number" inputmode="numeric" value="${escapeHtml(p.reps)}" oninput="atualizarProgressoSerie(${exIdx}, ${sIdx}, 'reps', this.value)" placeholder="${pres ? fmtNum(pres.faixa.min) : '0'}" class="w-full bg-black border border-slate-800 rounded-xl p-2.5 text-white text-center font-bold text-xs">
                                 </div>
                                 ${exigeRpe ? `
                                 <div>
@@ -1050,7 +1174,7 @@
                             </div>
                             ${conj ? `<span class="text-[10px] bg-amber-950 text-amber-400 border border-amber-800 px-2 py-0.5 rounded font-black">🔗 ${conj}</span>` : ''}
                         </div>
-                        ${renderizarPainelProgressao(ex, exIdx, guia)}
+                        ${renderizarPainelPrescricao(ex, exIdx)}
                         <div class="space-y-2">${seriesHtml}</div>
                     </div>
                 `;
@@ -1435,6 +1559,7 @@
                     nome: ex.nome,
                     musculo: ex.musculo,
                     semCarga: exercicioSemCargaAluno(ex),
+                    ...(ex.prescricao ? { alvo: { carga: ex.prescricao.carga, repsMin: ex.prescricao.faixa.min, repsMax: ex.prescricao.faixa.max, rpe: ex.prescricao.rpeAlvo } } : {}),
                     volume: volEx,
                     series: seriesRealizadas
                 });
@@ -1448,6 +1573,11 @@
                 data: new Date().toISOString(),
                 treinoId: treinoAtivoExecucao.id,
                 treinoNome: treinoAtivoExecucao.nome,
+                ...(treinoAtivoExecucao.contextoPeriodizacao && treinoAtivoExecucao.contextoPeriodizacao.ondulatoria ? {
+                    periodizacao: 'ondulatoria',
+                    fase: `${treinoAtivoExecucao.contextoPeriodizacao.fase.nome} ${treinoAtivoExecucao.contextoPeriodizacao.fase.min}–${treinoAtivoExecucao.contextoPeriodizacao.fase.max} RM`,
+                    semanaPeriodizacao: treinoAtivoExecucao.contextoPeriodizacao.semana
+                } : {}),
                 volume: volumeTotal,
                 qtdSeriesValidadas: seriesValidadas,
                 comparativo,

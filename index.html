@@ -1202,7 +1202,7 @@
 
         const SQL_PERFIL = "alter table alunos add column if not exists perfil jsonb default '{}'::jsonb;";
         const CAMPOS_NUM = ['idade', 'pesoInicial', 'altura', 'pesoAlvo', 'sessoesSemana', 'valorPago'];
-        const CAMPOS_PERFIL = ['sexo', 'nivel', 'modalidade', 'telefone', 'objetivo', 'proximoObjetivo', 'nascimento', 'idade', 'pesoInicial', 'altura', 'pesoAlvo', 'sessoesSemana', 'valorPago', 'inicio', 'renovacao'];
+        const CAMPOS_PERFIL = ['sexo', 'nivel', 'periodizacao', 'modalidade', 'telefone', 'objetivo', 'proximoObjetivo', 'nascimento', 'idade', 'pesoInicial', 'altura', 'pesoAlvo', 'sessoesSemana', 'valorPago', 'inicio', 'renovacao'];
 
         function formPerfilHTML(p) {
             const inp = 'w-full bg-black border border-slate-800 rounded-xl px-3 py-2.5 text-white text-xs focus:border-af-orange focus:outline-none';
@@ -1216,6 +1216,7 @@
                 <div class="grid grid-cols-2 gap-2.5">
                     ${c('Sexo', sel('sexo', [['', 'Não informado'], ['Masculino', 'Masculino'], ['Feminino', 'Feminino']]))}
                     ${c('Nível', sel('nivel', [['', 'Não informado'], ['iniciante', 'Iniciante'], ['intermediario', 'Intermediário'], ['avancado', 'Avançado']]))}
+                    <div class="col-span-2">${c('Periodização', sel('periodizacao', [['manual', 'Manual (eu organizo)'], ['ondulatoria', 'Ondulatória diária (automática)']]))}<p class="text-[10px] text-slate-400 mt-1 leading-snug">Ondulatória: o app alterna sozinho Força (4–6 RM), Hipertrofia (8–12 RM) e Resistência (12–15 RM) a cada sessão do treino e ajusta carga e séries pelo RPE e pelo nível. Sem nível informado, usa Intermediário.</p></div>
                     ${c('Modalidade', sel('modalidade', [['', 'Não informado'], ['Presencial', 'Presencial'], ['Online', 'Online']]))}
                     ${c('Telefone', inpt('telefone', 'tel', '(19) 9....-....', 'inputmode="tel"'))}
                 </div>
@@ -1264,11 +1265,19 @@
                 if (CAMPOS_NUM.includes(k)) { v = parseFloat(String(v).replace(',', '.')); if (!isFinite(v)) return; }
                 o[k] = v;
             });
+            if (o.periodizacao === 'ondulatoria') {
+                const ant = (p === 'edit') ? perfilAtual() : {};
+                const h = new Date();
+                const hoje = `${h.getFullYear()}-${String(h.getMonth() + 1).padStart(2, '0')}-${String(h.getDate()).padStart(2, '0')}`;
+                o.periodizacaoInicio = (ant.periodizacao === 'ondulatoria' && ant.periodizacaoInicio) ? ant.periodizacaoInicio : hoje;
+            } else {
+                delete o.periodizacao;
+            }
             return o;
         }
         function preencherPerfil(p, perfil) {
             perfil = perfil || {};
-            CAMPOS_PERFIL.forEach(k => { const el = document.getElementById(`pf-${p}-${k}`); if (el) el.value = perfil[k] ?? ''; });
+            CAMPOS_PERFIL.forEach(k => { const el = document.getElementById(`pf-${p}-${k}`); if (el) el.value = perfil[k] ?? (k === 'periodizacao' ? 'manual' : ''); });
             hintMesPerfil(p);
         }
         function perfilAtual() {
@@ -1284,7 +1293,7 @@
         }
         function resumoFicha(pf) {
             const nv = { iniciante: 'Iniciante', intermediario: 'Intermediário', avancado: 'Avançado' }[pf.nivel];
-            const partes = [pf.objetivo, nv, pf.modalidade, pf.sessoesSemana ? `${pf.sessoesSemana}×/sem` : ''].filter(Boolean);
+            const partes = [pf.objetivo, nv, pf.periodizacao === 'ondulatoria' ? 'Ondulatória' : '', pf.modalidade, pf.sessoesSemana ? `${pf.sessoesSemana}×/sem` : ''].filter(Boolean);
             return '📋 Ficha do aluno' + (partes.length ? ' — ' + partes.join(' • ') : ' — toque para completar');
         }
         function mostrarFichaAluno() {
@@ -1384,7 +1393,7 @@
                         <div style="position:absolute;left:0;top:0;bottom:0;width:${Math.min(l.efet / escala * 100, 100).toFixed(1)}%;border-radius:99px;background:${cor[l.status]};box-shadow:0 0 8px ${cor[l.status]}"></div>
                     </div></div>`;
             }).join('');
-            return `<div class="bg-af-card rounded-2xl p-4 space-y-3 shadow-lg">${cabecalho}${volumePlanejadoMinimizado ? '' : `<div class="space-y-2.5 pt-2 border-t border-slate-800">${linhas}</div>`}</div>`;
+            return `<div class="bg-af-card rounded-2xl p-4 space-y-3 shadow-lg">${cabecalho}${volumePlanejadoMinimizado ? '' : `${r.pf.periodizacao === 'ondulatoria' ? '<p class="text-[10px] text-af-orange leading-snug pt-1">🌊 Aluno em periodização ondulatória: reps, séries (por semana e nível), carga e RPE são ajustados automaticamente no app do aluno. As séries e exercícios daqui são a base da semana 1.</p>' : ''}<div class="space-y-2.5 pt-2 border-t border-slate-800">${linhas}</div>`}</div>`;
         }
         function renderizarPainelVolume() {
             const a1 = document.getElementById('painel-volume-semanal'), a2 = document.getElementById('painel-volume-montagem');
