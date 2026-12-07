@@ -984,354 +984,199 @@
             }
 
             if (prev) {
-                const repsMid = Math.round((faixa.min + faixa.max) / 2);
-                const est = estimarCarga(prev, repsMid, rpeAlvo);
                 const rpesPrev = prev.map(sr => parseFloat(sr.rpe)).filter(v => v > 0);
                 const rpeMedio = rpesPrev.length ? rpesPrev.reduce((a, b) => a + b, 0) / rpesPrev.length : null;
-                if (est) {
-                    pres.carga = est.carga;
-                    const d = est.carga - est.cargaMaxPrev;
-                    const acao = Math.abs(d) < 0.5 ? 'manter a carga' : d > 0 ? `subir ${fmtNum(Math.round(d * 2) / 2)} kg` : `reduzir ${fmtNum(Math.round(-d * 2) / 2)} kg`;
-                    const fraseRpe = rpeMedio !== null ? `RPE médio ${fmtNum(Math.round(rpeMedio * 10) / 10)}` : 'sem RPE registrado (considerado 8)';
-                    motivos.push(`Pela sessão anterior (${fraseRpe}), para ${faixa.min}–${faixa.max} reps no RPE ${fmtNum(rpeAlvo)}: ${acao}.`);
-                    if (rpeMedio !== null && rpeMedio >= 9.5) motivos.push('A última sessão foi no limite: priorize execução limpa e não force além do RPE alvo.');
+                const cargasPrev = prev.map(sr => parseFloat(sr.carga) || 0).filter(v => v > 0);
+                const cargaBase = cargasPrev.length ? Math.max(...cargasPrev) : 0;
+                const repsPrev = prev.map(sr => parseInt(sr.reps, 10) || 0).filter(v => v > 0);
+                const repsMedia = repsPrev.length ? Math.round(repsPrev.reduce((a, b) => a + b, 0) / repsPrev.length) : faixa.min;
+
+                if (rpeMedio !== null && rpeMedio < 8 && cargaBase > 0) {
+                    // Mais de 2 reps de reserva (folga): sobe ~2,5% da carga (arredondado em 0,5 kg)
+                    const novaCarga = Math.max(arredondarMeioKg(cargaBase * 1.025), cargaBase + 0.5);
+                    pres.carga = novaCarga;
+                    motivos.push(`Dica: RPE médio ${fmtNum(Math.round(rpeMedio * 10) / 10)} (boa folga na última sessão) — suba a carga para ${fmtNum(novaCarga)} kg (+~2,5%) mantendo a base de reps.`);
+                } else if (rpeMedio !== null && rpeMedio >= 8 && rpeMedio <= 9) {
+                    // 1 a 2 reps de reserva: mantém a carga e orienta aumentar +1 repetição
+                    pres.carga = cargaBase || null;
+                    const alvoRep = Math.min(repsMedia + 1, faixa.max);
+                    pres.faixa = { min: alvoRep, max: faixa.max };
+                    motivos.push(`Dica: RPE médio ${fmtNum(Math.round(rpeMedio * 10) / 10)} (1 a 2 reps de reserva) — mantenha ${fmtNum(cargaBase)} kg e tente +1 repetição por série (até ${fmtNum(faixa.max)} reps).`);
+                } else {
+                    // Sem RPE ou RPE acima de 9 (9,5–10): consolida carga e execução
+                    pres.carga = cargaBase || null;
+                    const fraseRpe = rpeMedio !== null ? `RPE médio ${fmtNum(Math.round(rpeMedio * 10) / 10)} (no limite)` : 'sem RPE registrado na última sessão';
+                    motivos.push(`Dica: ${fraseRpe} — mantenha ${fmtNum(cargaBase)} kg e foque em fechar ${faixa.min}–${faixa.max} reps com execução limpa.`);
                 }
+            } else if (periodiza) {
+                motivos.push(`1ª sessão neste exercício: escolha uma carga para ${faixa.min}–${faixa.max} reps e RPE próximo de ${fmtNum(rpeAlvo)}.`);
             }
+
             return pres;
         }
 
-        // Clona o treino e aplica a prescrição automática (reps da fase, séries da semana, carga e RPE-alvo)
-        function montarTreinoEfetivo(treino) {
-            const t = JSON.parse(JSON.stringify(treino));
-            const ctx = contextoPeriodizacao(t);
-            (t.exercicios || []).forEach(ex => {
+        function montarTreinoEfetivo(treinoBase) {
+            const ctx = contextoPeriodizacao(treinoBase);
+            const exercicios = (treinoBase.exercicios || []).map(ex => {
+                const cfgBase = ex.seriesConfig && ex.seriesConfig.length ? ex.seriesConfig : Array.from({ length: ex.qtdSeries || 4 }, (_, i) => ({ num: i + 1, metodo: 'Série Normal', repsSugeridas: '10 a 12', descanso: ex.descanso || 90 }));
                 const pres = prescreverExercicio(ex, ctx);
-                let cfg = ex.seriesConfig && ex.seriesConfig.length ? ex.seriesConfig : Array.from({ length: ex.qtdSeries || 4 }, (_, i) => ({ num: i + 1, metodo: 'Série Normal', repsSugeridas: '10 a 12', descanso: ex.descanso || 90 }));
-                if (pres.periodiza) {
-                    while (cfg.length < pres.nSeries) cfg.push(JSON.parse(JSON.stringify(cfg[cfg.length - 1])));
-                    cfg = cfg.slice(0, pres.nSeries);
-                    cfg.forEach(c => { c.repsSugeridas = `${pres.faixa.min} a ${pres.faixa.max}`; });
-                } else if (pres.ult && (pres.semCarga || pres.tempo)) {
-                    cfg.forEach(c => { c.repsSugeridas = pres.faixa.min === pres.faixa.max ? String(pres.faixa.min) : `${pres.faixa.min} a ${pres.faixa.max}`; });
-                }
-                cfg.forEach((c, i) => { c.num = i + 1; });
-                ex.seriesConfig = cfg;
-                ex.qtdSeries = cfg.length;
-                ex.prescricao = pres;
-            });
-            t.contextoPeriodizacao = ctx;
-            return t;
-        }
-
-        function rotuloProximaSessao(t) {
-            const ctx = contextoPeriodizacao(t);
-            if (!ctx.ondulatoria) return '';
-            return `${ctx.fase.emoji} ${ctx.fase.nome} • ${ctx.fase.min}–${ctx.fase.max} RM`;
-        }
-
-        function htmlBannerPeriodizacao(ctx) {
-            if (!ctx || !ctx.ondulatoria) return '';
-            const nivelTxt = { iniciante: 'Iniciante', intermediario: 'Intermediário', avancado: 'Avançado' }[ctx.nivel] + (ctx.nivelInformado ? '' : ' (padrão)');
-            const volTxt = ctx.volume.recuperacao ? 'semana de recuperação (volume reduzido)' : ctx.volumeSegurado ? 'volume mantido (esforço alto na semana)' : `volume ×${fmtNum(Math.round(ctx.volume.fator * 100) / 100)}`;
-            return `<div class="bg-orange-950/30 border border-af-orange/40 rounded-2xl p-3 space-y-1">
-                <div class="text-[10px] font-black uppercase tracking-wider text-af-orange">🌊 Periodização ondulatória • Semana ${ctx.semana}</div>
-                <div class="text-sm font-black text-white">${ctx.fase.emoji} ${ctx.fase.nome} • ${ctx.fase.min}–${ctx.fase.max} RM</div>
-                <div class="text-[11px] text-slate-300 leading-snug">${ctx.adaptacao ? 'Fase de adaptação do iniciante (10–15 RM). ' : `Sessão ${ctx.posCiclo} de 6 do ciclo deste treino. `}${nivelTxt} • RPE alvo ${fmtNum(ctx.rpeAlvo)} • ${volTxt}.</div>
-            </div>`;
-        }
-
-        function textoSerieAnterior(sr, semCarga, tempo) {
-            const quant = tempo ? `${sr.tempoSeg || 0} s` : `${sr.reps || 0} reps`;
-            const carga = semCarga ? '' : `${fmtNum(parseFloat(sr.carga) || 0)} kg × `;
-            return `${carga}${quant}`;
-        }
-
-        // Progressão manual: alterna entre aumento de carga e de reps.
-        function aplicarEstrategiaProgressao(exIdx, tipo) {
-            const ex = treinoAtivoExecucao?.exercicios?.[exIdx];
-            const pres = ex?.prescricao;
-            if (!ex || !pres || pres.semCarga || pres.tempo) return;
-            const cfg = ex.seriesConfig || [];
-            const anterior = pres.ult?.ex?.series || [];
-            cfg.forEach((s, i) => {
-                const estado = garantirEstadoSerie(exIdx, i);
-                const prev = anterior[i] || anterior[anterior.length - 1] || {};
-                const repsBase = parseInt(prev.reps, 10) || pres.faixa.min || 10;
-                const cargaBase = parseFloat(prev.carga) || parseFloat(pres.carga) || 0;
-                if (tipo === 'carga') {
-                    estado.carga = String(Math.max(0.5, Math.round((cargaBase * 1.025) * 2) / 2));
-                    estado.reps = String(repsBase);
-                } else {
-                    estado.carga = String(cargaBase || '');
-                    estado.reps = String(Math.min(repsBase + 1, pres.faixa.max || repsBase + 1));
-                }
-                estado.concluida = false;
-            });
-            renderizarExerciciosExecucao();
-        }
-
-        function renderizarPainelPrescricao(ex, exIdx) {
-            const pres = ex.prescricao;
-            if (!pres) return '';
-            const un = pres.tempo ? ' s' : ' reps';
-            const faixaTxt = pres.faixa.min === pres.faixa.max ? `${fmtNum(pres.faixa.min)}${un}` : `${fmtNum(pres.faixa.min)}–${fmtNum(pres.faixa.max)}${un}`;
-            const metaTxt = pres.semCarga || pres.tempo ? faixaTxt : (pres.carga ? `${fmtNum(pres.carga)} kg × ${faixaTxt}` : faixaTxt);
-            const rpeTxt = pres.rpeAlvo ? ` • RPE alvo ${fmtNum(pres.rpeAlvo)}` : '';
-            const opcoesProgressao = (!pres.semCarga && !pres.tempo && pres.ult) ? `
-                <div class="grid grid-cols-2 gap-2 pt-2">
-                    <button type="button" onclick="aplicarEstrategiaProgressao(${exIdx}, 'carga')" class="text-left rounded-xl border border-af-orange/40 bg-orange-950/20 p-2.5 hover:border-af-orange">
-                        <div class="text-[9px] font-black uppercase text-af-orange">Opção 1 • Carga</div>
-                        <div class="text-xs font-bold text-white">+ ~2,5% de carga</div>
-                        <div class="text-[10px] text-slate-400">Mantém reps da sessão anterior</div>
-                    </button>
-                    <button type="button" onclick="aplicarEstrategiaProgressao(${exIdx}, 'reps')" class="text-left rounded-xl border border-emerald-500/40 bg-emerald-950/20 p-2.5 hover:border-emerald-500">
-                        <div class="text-[9px] font-black uppercase text-emerald-400">Opção 2 • Reps</div>
-                        <div class="text-xs font-bold text-white">+ 1 repetição</div>
-                        <div class="text-[10px] text-slate-400">Mantém carga da sessão anterior</div>
-                    </button>
-                </div>` : '';
-
-            let anterior;
-            if (!pres.ult) {
-                anterior = `<div class="text-[11px] text-slate-400 leading-snug">📊 Primeira vez registrando este exercício. ${pres.semCarga ? '' : `Escolha uma carga que feche ${faixaTxt}${pres.rpeAlvo ? ` com RPE perto de ${fmtNum(pres.rpeAlvo)}` : ''} — ela vira sua base para as próximas sessões.`}</div>`;
-            } else {
-                const ult = pres.ult, prev = ult.ex.series;
-                const temRpe = prev.some(sr => parseFloat(sr.rpe) > 0);
-                let volTotal = 0, cargaMax = 0, somaRpe = 0, nRpe = 0;
-                prev.forEach(sr => {
-                    const c = parseFloat(sr.carga) || 0, r = parseInt(sr.reps, 10) || 0;
-                    volTotal += c * r; cargaMax = Math.max(cargaMax, c);
-                    (sr.drops || []).forEach(d => { volTotal += (parseFloat(d.carga) || 0) * (parseInt(d.reps, 10) || 0); });
-                    if (parseFloat(sr.rpe) > 0) { somaRpe += parseFloat(sr.rpe); nRpe++; }
+                const faixaStr = `${fmtNum(pres.faixa.min)} a ${fmtNum(pres.faixa.max)}`;
+                const seriesConfig = Array.from({ length: pres.nSeries }, (_, i) => {
+                    const b = cfgBase[Math.min(i, cfgBase.length - 1)];
+                    return { ...b, num: i + 1, repsSugeridas: pres.periodiza ? faixaStr : (i === 0 ? faixaStr : b.repsSugeridas) };
                 });
-                const linhas = prev.map((sr, i) => {
-                    const drops = (sr.drops || []).map(d => `<div class="text-[10px] text-slate-500 pl-3">↳ Drop ${d.drop}: ${fmtNum(d.carga)} kg × ${d.reps}</div>`).join('');
-                    return `<tr class="border-t border-slate-800">
-                        <td class="py-1.5 font-black text-af-orange">S${i + 1}</td>
-                        ${pres.semCarga ? '' : `<td class="py-1.5 text-center text-white font-bold">${fmtNum(parseFloat(sr.carga) || 0)} kg</td>`}
-                        <td class="py-1.5 text-center text-white font-bold">${pres.tempo ? `${sr.tempoSeg || 0} s` : `${sr.reps || 0}`}</td>
-                        ${temRpe ? `<td class="py-1.5 text-center text-slate-200 font-bold">${sr.rpe ? fmtNum(parseFloat(sr.rpe)) : '—'}</td>` : ''}
-                    </tr>${drops ? `<tr><td colspan="4">${drops}</td></tr>` : ''}`;
-                }).join('');
-                const resumo = [
-                    pres.semCarga ? '' : `Volume ${Math.round(volTotal).toLocaleString('pt-BR')} kg`,
-                    pres.semCarga ? '' : `Carga máx ${fmtNum(cargaMax)} kg`,
-                    nRpe ? `RPE médio ${fmtNum(Math.round(somaRpe / nRpe * 10) / 10)}` : '',
-                    ult.ex.alvo ? `Meta daquela sessão: ${ult.ex.alvo.carga ? fmtNum(ult.ex.alvo.carga) + ' kg × ' : ''}${ult.ex.alvo.repsMin === ult.ex.alvo.repsMax ? ult.ex.alvo.repsMin : ult.ex.alvo.repsMin + '–' + ult.ex.alvo.repsMax}` : ''
-                ].filter(Boolean).join(' • ');
-                const faseAnt = ult.sessao && ult.sessao.fase ? ` • ${escapeHtml(ult.sessao.fase)}` : '';
-                if (layoutAluno === 'compacto') {
-                    anterior = `<div class="text-[10px] font-black uppercase tracking-wider text-slate-400">📊 Sessão anterior • ${rotuloQuando(ult.data)}${faseAnt}</div>
-                        <div class="flex flex-wrap gap-1">${prev.map((sr, i) => `<span class="inline-block bg-black border border-slate-800 rounded-lg px-2 py-1 text-[10px] text-slate-200"><b class="text-af-orange">S${i + 1}</b> ${escapeHtml(textoSerieAnterior(sr, pres.semCarga, pres.tempo))}${sr.rpe ? ` • RPE ${fmtNum(parseFloat(sr.rpe))}` : ''}</span>`).join('')}</div>`;
-                } else {
-                    anterior = `<div class="text-[10px] font-black uppercase tracking-wider text-slate-400">📊 Sessão anterior • ${rotuloQuando(ult.data)}${faseAnt}</div>
-                        <table class="w-full text-[11px]">
-                            <thead><tr class="text-[9px] uppercase text-slate-500"><th class="text-left font-bold">Série</th>${pres.semCarga ? '' : '<th class="font-bold">Carga</th>'}<th class="font-bold">${pres.tempo ? 'Tempo' : 'Reps'}</th>${temRpe ? '<th class="font-bold">RPE</th>' : ''}</tr></thead>
-                            <tbody>${linhas}</tbody>
-                        </table>
-                        ${resumo ? `<div class="text-[10px] text-slate-400 border-t border-slate-800 pt-1.5">${resumo}</div>` : ''}`;
-                }
+                return { ...ex, qtdSeries: pres.nSeries, seriesConfig, _pres: pres };
+            });
+            return { ...treinoBase, exercicios, _ctx: ctx };
+        }
+
+        function rotuloProximaSessao(treinoBase) {
+            const ctx = contextoPeriodizacao(treinoBase);
+            if (!ctx.ondulatoria) return '';
+            const nv = { iniciante: 'Iniciante', intermediario: 'Intermediário', avancado: 'Avançado' }[ctx.nivel];
+            return `Ondulatória • Sem ${ctx.semana} • ${ctx.fase.emoji} ${ctx.fase.nome} (${ctx.fase.min}–${ctx.fase.max} reps) • ${nv}${ctx.volume.recuperacao ? ' • Deload' : ''}`;
+        }
+
+        function renderizarResumoExecucao(ex, exIdx) {
+            const p = ex._pres;
+            if (!p) return '';
+            const ult = p.ult;
+            const linhas = [];
+
+            if (p.periodiza) {
+                const ctx = treinoAtivoExecucao._ctx;
+                const nv = { iniciante: 'Iniciante', intermediario: 'Intermediário', avancado: 'Avançado' }[ctx.nivel] + (ctx.nivelInformado ? '' : ' (padrão)');
+                const volTag = ctx.volume.recuperacao ? ' • semana de recuperação' : (ctx.volumeSegurado ? ' • volume mantido pelo esforço' : '');
+                linhas.push(`<div class="text-[11px] font-bold text-af-orange">${ctx.fase.emoji} ${ctx.fase.nome} (${ctx.fase.min}–${ctx.fase.max} reps • RPE ~${fmtNum(p.rpeAlvo)}) • Sem ${ctx.semana}, ciclo ${ctx.posCiclo}/6 • ${nv}${volTag}</div>`);
             }
 
-            const motivos = (pres.motivos || []).map(m => `<p class="text-[11px] text-orange-100 leading-snug">• ${escapeHtml(m)}</p>`).join('');
-            const dica = (ex.prescricao && pres.periodiza && treinoAtivoExecucao?.contextoPeriodizacao?.fase?.id === 'resistencia') ? `<p class="text-[10px] text-slate-400 leading-snug">Fase de resistência: se o personal indicou métodos de resistência muscular, aplique-os nas séries marcadas.</p>` : '';
-            return `
-                <div class="bg-black/50 border border-slate-800 rounded-xl p-2.5 space-y-2">
-                    ${anterior}
-                    <div class="border-t border-slate-800 pt-2 space-y-1">
-                        <div class="text-[10px] font-black uppercase tracking-wider text-af-orange">🎯 Meta de hoje (automática)</div>
-                        <div class="text-base font-black text-white">${escapeHtml(metaTxt)}<span class="text-xs text-slate-300 font-bold">${rpeTxt}</span></div>
-                        ${motivos}${dica}
-                        ${opcoesProgressao}
-                    </div>
-                </div>`;
+            if (ult) {
+                const ss = ult.ex.series || [];
+                let resumoUlt = '';
+                if (p.tempo) {
+                    const vals = ss.map(s => parseFloat(s.tempoSeg) || 0).filter(v => v > 0);
+                    if (vals.length) resumoUlt = `${fmtNum(Math.min(...vals))}–${fmtNum(Math.max(...vals))} s`;
+                } else if (p.semCarga) {
+                    const vals = ss.map(s => parseInt(s.reps, 10) || 0).filter(v => v > 0);
+                    if (vals.length) resumoUlt = `${fmtNum(Math.min(...vals))}–${fmtNum(Math.max(...vals))} reps`;
+                } else {
+                    const cMax = Math.max(...ss.map(s => parseFloat(s.carga) || 0), 0);
+                    const reps = ss.map(s => parseInt(s.reps, 10) || 0).filter(v => v > 0);
+                    const rpes = ss.map(s => parseFloat(s.rpe)).filter(v => v > 0);
+                    const repTxt = reps.length ? `${Math.min(...reps)}–${Math.max(...reps)} reps` : '';
+                    const rpeTxt = rpes.length ? ` • RPE ${fmtNum(Math.round((rpes.reduce((a, b) => a + b, 0) / rpes.length) * 10) / 10)}` : '';
+                    resumoUlt = `${fmtNum(cMax)} kg${repTxt ? ' × ' + repTxt : ''}${rpeTxt}`;
+                }
+                const quando = rotuloQuando(ult.data);
+                if (resumoUlt) linhas.push(`<div class="text-[11px] text-slate-300">Última vez (${quando}): <strong class="text-white">${escapeHtml(resumoUlt)}</strong></div>`);
+            } else {
+                linhas.push(`<div class="text-[11px] text-slate-400">Primeira vez neste exercício — preencha carga, reps e RPE para calibrar os próximos treinos.</div>`);
+            }
+
+            p.motivos.forEach(m => linhas.push(`<div class="text-[11px] text-emerald-300/95 leading-snug">${escapeHtml(m)}</div>`));
+            if (!linhas.length) return '';
+
+            return `<div class="bg-black/65 border border-slate-800/90 rounded-xl p-2.5 space-y-1">${linhas.join('')}</div>`;
+        }
+
+        // Sugestão inicial por série: carga sugerida (se houver) e meta de reps daquela série
+        function sugestaoSerie(ex, s, sIdx) {
+            const p = ex._pres;
+            const carga = (!p || p.semCarga || p.tempo || !p.carga) ? '' : String(p.carga);
+            const reps = (p && p.periodiza) ? `${fmtNum(p.faixa.min)}–${fmtNum(p.faixa.max)}` : (s.repsSugeridas || (serieEhTempo(ex, sIdx) ? '30' : '10 a 12'));
+            return { carga, reps };
         }
 
         function renderizarExerciciosExecucao() {
             const container = document.getElementById('container-exercicios-execucao');
-            const exercicios = treinoAtivoExecucao.exercicios || [];
-            if (!exercicios.length) {
-                container.innerHTML = `<p class="text-xs text-slate-500 text-center py-6">Nenhum exercício nesta divisão.</p>`;
-                return;
-            }
+            if (!treinoAtivoExecucao || !treinoAtivoExecucao.exercicios) return;
 
-            container.innerHTML = htmlBannerPeriodizacao(treinoAtivoExecucao.contextoPeriodizacao) + exercicios.map((ex, exIdx) => {
-                const seriesConfig = ex.seriesConfig || Array.from({ length: ex.qtdSeries || 4 }, (_, i) => ({ num: i + 1, metodo: 'Série Normal', repsSugeridas: '10 a 12', descanso: ex.descanso || 90 }));
-                const exigeRpe = ex.exigeRpe !== false;
-                const conj = ex.conjugado && ex.conjugado !== 'Nenhum' ? ex.conjugado : null;
+            const exs = treinoAtivoExecucao.exercicios;
+            container.innerHTML = exs.map((ex, exIdx) => {
+                const totalSeries = ex.qtdSeries || 4;
+                const seriesConfig = ex.seriesConfig || [];
                 const semCarga = exercicioSemCargaAluno(ex);
-                const pres = ex.prescricao || null;
+                const conjAtual = ex.conjugado && ex.conjugado !== 'Nenhum' ? ex.conjugado : null;
+                const conjProx = exs[exIdx + 1]?.conjugado && exs[exIdx + 1]?.conjugado !== 'Nenhum' ? exs[exIdx + 1]?.conjugado : null;
+                const emendaConjugado = conjAtual && conjProx && conjAtual === conjProx;
 
-                let seriesHtml = seriesConfig.map((s, sIdx) => {
+                let seriesHtml = '';
+                for (let sIdx = 0; sIdx < totalSeries; sIdx++) {
+                    const s = seriesConfig[sIdx] || { num: sIdx + 1, metodo: 'Série Normal', repsSugeridas: '10 a 12', descanso: 90 };
                     const p = garantirEstadoSerie(exIdx, sIdx);
-                    const metaTexto = s.repsSugeridas || '10 a 12';
-                    const tempo = serieEhTempo(ex, sIdx);
-                    const colunas = (semCarga ? 0 : 1) + 1 + (exigeRpe ? 1 : 0);
-                    const un = tempo ? ' s' : ' reps';
-                    const faixaTxt = pres ? (pres.faixa.min === pres.faixa.max ? `${fmtNum(pres.faixa.min)}${un}` : `${fmtNum(pres.faixa.min)}–${fmtNum(pres.faixa.max)}${un}`) : '';
-                    const metaAtivaHtml = pres && (pres.carga || pres.ult) ? `<div class="text-[10px] bg-orange-950/30 border border-af-orange/30 rounded-lg px-2 py-1 text-orange-100">🎯 Meta: <b class="text-af-orange">${escapeHtml(pres.carga ? `${fmtNum(pres.carga)} kg × ${faixaTxt}` : faixaTxt)}</b>${pres.rpeAlvo ? ` • RPE alvo ${fmtNum(pres.rpeAlvo)}` : ''}</div>` : '';
+                    const sug = sugestaoSerie(ex, s, sIdx);
+                    const ehTempo = serieEhTempo(ex, sIdx);
+                    const exigeRpe = ex.exigeRpe !== false;
+                    const cols = (semCarga ? 1 : 1) + 1 + (exigeRpe ? 1 : 0);
+                    const gridCols = cols === 3 ? 'grid-cols-3' : 'grid-cols-2';
+                    const metodoSemDescansoEntreEx = emendaConjugado;
 
-                    return `
-                        <div class="bg-black/60 border ${p.concluida ? 'border-emerald-500/60 bg-emerald-950/10' : 'border-slate-800'} rounded-xl p-3 space-y-2.5">
-                            <div class="flex justify-between items-center text-xs gap-2">
-                                <span class="font-bold text-af-orange">Série ${s.num}</span>
+                    seriesHtml += `
+                        <div class="bg-black/60 border ${p.concluida ? 'border-emerald-500/60' : 'border-slate-800'} rounded-xl p-3 space-y-2.5 transition-all">
+                            <div class="flex justify-between items-center gap-2">
+                                <span class="text-[11px] font-black uppercase ${p.concluida ? 'text-emerald-400' : 'text-slate-300'}">Série ${sIdx + 1} • Meta: ${escapeHtml(s.repsSugeridas)}${ehTempo ? 's' : ' reps'}</span>
+                                <span class="text-[10px] text-slate-400 font-bold">${metodoSemDescansoEntreEx ? '🔗 Sem pausa → próximo' : `⏱️ ${s.descanso}s`}</span>
                             </div>
+
                             ${renderizarBadgeEExplicacaoMetodo(s, exIdx, sIdx)}
-                            ${metaAtivaHtml}
-                            <div class="grid ${colunas === 3 ? 'grid-cols-3' : colunas === 2 ? 'grid-cols-2' : 'grid-cols-1'} gap-2">
+
+                            <div class="grid ${gridCols} gap-2">
                                 ${semCarga ? '' : `<div>
                                     <label class="block text-[9px] text-slate-400 uppercase font-bold mb-1">Carga (kg)</label>
-                                    <input type="number" inputmode="decimal" value="${escapeHtml(p.carga)}" oninput="atualizarProgressoSerie(${exIdx}, ${sIdx}, 'carga', this.value)" placeholder="${pres && pres.carga ? fmtNum(pres.carga) : '0'}" class="w-full bg-black border border-slate-800 rounded-xl p-2.5 text-white text-center font-bold text-xs">
+                                    <input type="number" inputmode="decimal" value="${escapeHtml(p.carga)}" oninput="atualizarCampoSerie(${exIdx}, ${sIdx}, 'carga', this.value)" placeholder="${sug.carga ? sug.carga + ' kg' : 'kg'}" class="w-full bg-black border border-slate-800 rounded-xl p-2 text-white text-center font-bold text-xs">
                                 </div>`}
                                 <div>
-                                    <label class="block text-[9px] text-slate-400 uppercase font-bold mb-1">${tempo ? 'TEMPO (s)' : 'REPS'} - META: ${escapeHtml(metaTexto)}</label>
-                                    <input type="number" inputmode="numeric" value="${escapeHtml(p.reps)}" oninput="atualizarProgressoSerie(${exIdx}, ${sIdx}, 'reps', this.value)" placeholder="${pres ? fmtNum(pres.faixa.min) : '0'}" class="w-full bg-black border border-slate-800 rounded-xl p-2.5 text-white text-center font-bold text-xs">
+                                    <label class="block text-[9px] text-slate-400 uppercase font-bold mb-1">${ehTempo ? 'Tempo (s)' : 'Reps'}</label>
+                                    <input type="number" inputmode="numeric" value="${escapeHtml(p.reps)}" oninput="atualizarCampoSerie(${exIdx}, ${sIdx}, 'reps', this.value)" placeholder="${ehTempo ? 'seg' : (sug.reps || 'reps')}" class="w-full bg-black border border-slate-800 rounded-xl p-2 text-white text-center font-bold text-xs">
                                 </div>
-                                ${exigeRpe ? `
-                                <div>
-                                    <label class="block text-[9px] text-slate-400 uppercase font-bold mb-1">RPE (5–10)</label>
-                                    <button type="button" onclick="abrirModalRpe(${exIdx}, ${sIdx})" class="w-full bg-black border border-af-orange/50 hover:border-af-orange rounded-xl p-2.5 text-af-orange text-center font-black text-xs">
-                                        ${p.rpe !== '' && p.rpe !== null && p.rpe !== undefined ? p.rpe : 'Escolher'}
-                                    </button>
+                                ${exigeRpe ? `<div>
+                                    <label class="block text-[9px] text-slate-400 uppercase font-bold mb-1">RPE (5-10)</label>
+                                    <button type="button" onclick="abrirModalRpe(${exIdx}, ${sIdx})" class="w-full bg-black border ${p.rpe !== '' ? 'border-af-orange text-af-orange' : 'border-slate-800 text-slate-400'} rounded-xl p-2 text-center font-black text-xs">${p.rpe !== '' ? escapeHtml(p.rpe) : 'RPE'}</button>
                                 </div>` : ''}
                             </div>
+
                             ${renderizarBlocoInferiorDropSet(s, exIdx, sIdx)}
-                            <button onclick="concluirSerie(${exIdx}, ${sIdx}, ${s.descanso || 90}, ${exigeRpe})" class="w-full py-2 rounded-xl font-bold text-xs transition-all ${p.concluida ? 'bg-emerald-500 text-black shadow-md' : 'bg-slate-900 border border-slate-800 text-slate-300 hover:border-af-orange'}">
-                                ${p.concluida ? '✅ Série Concluída (Toque para refazer)' : 'Concluir Série ⏱️'}
+
+                            <button type="button" onclick="alternarConcluirSerie(${exIdx}, ${sIdx}, ${s.descanso}, ${metodoSemDescansoEntreEx})" class="w-full py-2 rounded-xl font-black text-xs transition-all ${p.concluida ? 'bg-emerald-500 text-black shadow-md' : 'bg-slate-900 border border-slate-700 text-slate-200 hover:border-af-orange'}">
+                                ${p.concluida ? '✓ Série Concluída' : 'Concluir Série'}
                             </button>
                         </div>
                     `;
-                }).join('');
+                }
 
                 return `
-                    <div class="bg-af-card rounded-2xl p-4 space-y-3 shadow-lg">
-                        <div class="flex justify-between items-center border-b border-slate-800 pb-2">
-                            <div>
-                                <span class="text-[10px] text-af-orange font-bold uppercase">${escapeHtml(ex.musculo)} • ${escapeHtml(ex.equipamento)}</span>
-                                <h3 class="font-bold text-sm text-white">${exIdx + 1}. ${escapeHtml(ex.nome)}</h3>
+                    <div class="bg-af-card rounded-2xl p-4 space-y-3 shadow-lg ${conjAtual ? 'border-l-4 border-l-amber-400' : ''}">
+                        <div class="border-b border-slate-800 pb-2">
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <span class="text-[10px] font-bold text-af-orange uppercase tracking-wider">${escapeHtml(ex.musculo)} • ${escapeHtml(ex.equipamento)}</span>
+                                ${conjAtual ? `<span class="text-[9px] bg-amber-950 text-amber-300 border border-amber-700/60 px-1.5 py-0.5 rounded font-black">🔗 ${escapeHtml(conjAtual)}</span>` : ''}
                             </div>
-                            ${conj ? `<span class="text-[10px] bg-amber-950 text-amber-400 border border-amber-800 px-2 py-0.5 rounded font-black">🔗 ${conj}</span>` : ''}
+                            <h3 class="font-black text-base text-white">${escapeHtml(ex.nome)}</h3>
                         </div>
-                        ${renderizarPainelPrescricao(ex, exIdx)}
-                        <div class="space-y-2">${seriesHtml}</div>
+                        ${renderizarResumoExecucao(ex, exIdx)}
+                        <div class="space-y-2.5">${seriesHtml}</div>
                     </div>
                 `;
             }).join('');
         }
 
-        function atualizarProgressoSerie(exIdx, sIdx, campo, valor) {
+        function atualizarCampoSerie(exIdx, sIdx, campo, valor) {
             const p = garantirEstadoSerie(exIdx, sIdx);
             p[campo] = valor;
         }
 
-        function mostrarAvisoCamposObrigatorios(mensagem) {
-            document.getElementById('texto-campos-obrigatorios').innerText = mensagem;
-            document.getElementById('modal-campos-obrigatorios').classList.remove('hidden');
-        }
-
-        function fecharModalCamposObrigatorios() {
-            document.getElementById('modal-campos-obrigatorios').classList.add('hidden');
-        }
-
-        function concluirSerie(exIdx, sIdx, segundosDescanso, exigeRpe = true) {
-            prepararAudioContext();
-            const p = garantirEstadoSerie(exIdx, sIdx);
-
-            if (p.concluida) {
-                p.concluida = false;
-                renderizarExerciciosExecucao();
-                return;
-            }
-
-            const exAtual = treinoAtivoExecucao.exercicios[exIdx];
-            const faltando = serieCompleta({ ...exAtual, exigeRpe }, exIdx, sIdx).faltando;
-
-            if (faltando.length > 0) {
-                mostrarAvisoCamposObrigatorios(`Para concluir a série, preencha: ${faltando.join(', ')}.`);
-                return;
-            }
-
-            p.concluida = true;
-            renderizarExerciciosExecucao();
-
-            if (segundosDescanso > 0) {
-                solicitarPermissaoNotificacoes(false);
-                iniciarCronometro(segundosDescanso);
-            }
-        }
-
-        function iniciarCronometro(segundos) {
-            segundosRestantes = Math.max(0, Math.round(segundos));
-            alvoFimCronometroMs = Date.now() + segundosRestantes * 1000;
-            const card = document.getElementById('card-cronometro');
-            card.classList.remove('hidden');
-            atualizarDisplayCronometro();
-
-            if (cronometroInterval) clearInterval(cronometroInterval);
-            cronometroInterval = setInterval(() => {
-                segundosRestantes = Math.max(0, Math.ceil((alvoFimCronometroMs - Date.now()) / 1000));
-                if (segundosRestantes <= 0) {
-                    clearInterval(cronometroInterval);
-                    cronometroInterval = null;
-                    dispararAlarmeConclusao();
-                    card.classList.add('hidden');
-                } else {
-                    atualizarDisplayCronometro();
-                }
-            }, 250);
-        }
-
-        function pararCronometro() {
-            if (cronometroInterval) {
-                clearInterval(cronometroInterval);
-                cronometroInterval = null;
-            }
-            alvoFimCronometroMs = 0;
-            segundosRestantes = 0;
-            document.getElementById('card-cronometro').classList.add('hidden');
-        }
-
-        function ajustarTempoCronometro(delta) {
-            if (!alvoFimCronometroMs) return;
-            alvoFimCronometroMs = Math.max(Date.now(), alvoFimCronometroMs + delta * 1000);
-            segundosRestantes = Math.max(0, Math.ceil((alvoFimCronometroMs - Date.now()) / 1000));
-            atualizarDisplayCronometro();
-        }
-
-        function atualizarDisplayCronometro() {
-            const m = Math.floor(segundosRestantes / 60);
-            const s = segundosRestantes % 60;
-            document.getElementById('display-tempo-cronometro').innerText = `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
-        }
-
-        function dispararAlarmeConclusao() {
-            if ('vibrate' in navigator) {
-                try { navigator.vibrate([300, 150, 300, 150, 500]); } catch (e) {}
-            }
-            tocarSomDescansoConcluido();
-            dispararNotificacaoTelaBloqueada();
-        }
-
-        function abrirModalLayout() { document.getElementById('modal-layout-aluno').classList.remove('hidden'); }
-        function fecharModalLayout() { document.getElementById('modal-layout-aluno').classList.add('hidden'); }
-        function escolherLayoutAluno(modo) {
-            layoutAluno = modo;
-            localStorage.setItem('af_layout_aluno', modo);
-            fecharModalLayout();
-            if (!document.getElementById('sec-execucao-treino').classList.contains('hidden')) {
-                renderizarExerciciosExecucao();
-            }
-        }
-
         function abrirModalRpe(exIdx, sIdx) {
             alvoRpe = { exIdx, sIdx };
-            const atual = progressoExecucao[exIdx]?.[sIdx]?.rpe;
-            document.getElementById('lista-opcoes-rpe').innerHTML = OPCOES_RPE.map(o => `
-                <button type="button" onclick="selecionarRpeAluno(${o.val})" class="w-full text-left p-2.5 rounded-xl border transition-all ${atual == o.val ? 'bg-af-orange/20 border-af-orange text-white' : 'bg-black/70 border-slate-800 hover:border-af-orange/60 text-slate-200'}">
-                    <div class="text-xs font-black text-af-orange">RPE ${o.val}</div>
-                    <div class="text-[11px] text-slate-300">${escapeHtml(o.texto)}</div>
-                </button>
-            `).join('');
+            const atual = garantirEstadoSerie(exIdx, sIdx).rpe;
+            document.getElementById('lista-opcoes-rpe').innerHTML = OPCOES_RPE.map(op => {
+                const selecionado = String(atual) === String(op.val);
+                return `
+                    <button type="button" onclick="selecionarRpe(${op.val})" class="w-full text-left p-2.5 rounded-xl border transition-all flex items-center gap-2.5 ${selecionado ? 'bg-af-orange/20 border-af-orange text-white' : 'bg-black/75 border-slate-800 text-slate-300 hover:border-af-orange/60'}">
+                        <span class="w-7 h-7 shrink-0 rounded-lg ${selecionado ? 'bg-af-orange text-black' : 'bg-slate-900 text-af-orange border border-slate-800'} font-black text-xs flex items-center justify-center">${op.val}</span>
+                        <span class="text-[11px] leading-snug">${escapeHtml(op.texto)}</span>
+                    </button>
+                `;
+            }).join('');
             document.getElementById('modal-rpe-aluno').classList.remove('hidden');
         }
 
@@ -1340,37 +1185,129 @@
             document.getElementById('modal-rpe-aluno').classList.add('hidden');
         }
 
-        function selecionarRpeAluno(val) {
-            if (alvoRpe) {
-                const p = garantirEstadoSerie(alvoRpe.exIdx, alvoRpe.sIdx);
-                p.rpe = val;
-                renderizarExerciciosExecucao();
-            }
+        function selecionarRpe(val) {
+            if (!alvoRpe) return;
+            const { exIdx, sIdx } = alvoRpe;
+            const p = garantirEstadoSerie(exIdx, sIdx);
+            p.rpe = String(val);
             fecharModalRpe();
+            renderizarExerciciosExecucao();
         }
 
-        function tentarFinalizarTreino() {
-            if (!treinoAtivoExecucao) return;
-            const exercicios = treinoAtivoExecucao.exercicios || [];
-            let pendentes = 0;
+        function mostrarAvisoCamposObrigatorios(msg) {
+            document.getElementById('texto-campos-obrigatorios').innerText = msg;
+            document.getElementById('modal-campos-obrigatorios').classList.remove('hidden');
+        }
 
-            exercicios.forEach((ex, exIdx) => {
-                const totalSeries = (ex.seriesConfig && ex.seriesConfig.length) ? ex.seriesConfig.length : (ex.qtdSeries || 4);
+        function fecharModalCamposObrigatorios() {
+            document.getElementById('modal-campos-obrigatorios').classList.add('hidden');
+        }
+
+        function alternarConcluirSerie(exIdx, sIdx, descansoSeg, semDescanso = false) {
+            prepararAudioContext();
+            const ex = treinoAtivoExecucao?.exercicios?.[exIdx];
+            const p = garantirEstadoSerie(exIdx, sIdx);
+            if (!p.concluida) {
+                const check = serieCompleta(ex, exIdx, sIdx);
+                if (!check.ok) {
+                    mostrarAvisoCamposObrigatorios(`Preencha ${check.faltando.join(', ')} antes de concluir a série.`);
+                    return;
+                }
+                p.concluida = true;
+                if (!semDescanso) iniciarCronometro(descansoSeg || 90);
+            } else {
+                p.concluida = false;
+            }
+            renderizarExerciciosExecucao();
+        }
+
+        function sincronizarDisplayCronometro() {
+            const agora = Date.now();
+            const faltam = Math.max(0, Math.ceil((alvoFimCronometroMs - agora) / 1000));
+            segundosRestantes = faltam;
+
+            const mins = String(Math.floor(faltam / 60)).padStart(2, '0');
+            const segs = String(faltam % 60).padStart(2, '0');
+            document.getElementById('display-tempo-cronometro').innerText = `${mins}:${segs}`;
+
+            if (faltam <= 0) {
+                pararCronometro();
+                tocarSomDescansoConcluido();
+                dispararNotificacaoTelaBloqueada();
+            }
+        }
+
+        function iniciarCronometro(segundos) {
+            pararCronometro();
+            const duracao = Math.max(1, parseInt(segundos, 10) || 90);
+            alvoFimCronometroMs = Date.now() + duracao * 1000;
+            segundosRestantes = duracao;
+            document.getElementById('card-cronometro').classList.remove('hidden');
+            sincizarDisplayCronometro();
+            cronometroInterval = setInterval(sincronizarDisplayCronometro, 250);
+        }
+
+        function sincizarDisplayCronometro() {
+            const agora = Date.now();
+            const faltam = Math.max(0, Math.ceil((alvoFimCronometroMs - agora) / 1000));
+            segundosRestantes = faltam;
+
+            const mins = String(Math.floor(faltam / 60)).padStart(2, '0');
+            const segs = String(faltam % 60).padStart(2, '0');
+            document.getElementById('display-tempo-cronometro').innerText = `${mins}:${segs}`;
+
+            if (faltam <= 0) {
+                pararCronometro();
+                tocarSomDescansoConcluido();
+                dispararNotificacaoTelaBloqueada();
+            }
+        }
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible' && alvoFimCronometroMs > 0) {
+                sincizarDisplayCronometro();
+            }
+        });
+
+        function pararCronometro() {
+            if (cronometroInterval) clearInterval(cronometroInterval);
+            cronometroInterval = null;
+            alvoFimCronometroMs = 0;
+            segundosRestantes = 0;
+            document.getElementById('card-cronometro').classList.add('hidden');
+        }
+
+        function ajustarTempoCronometro(delta) {
+            if (!alvoFimCronometroMs) return;
+            alvoFimCronometroMs = Math.max(Date.now(), alvoFimCronometroMs + delta * 1000);
+            sincizarDisplayCronometro();
+        }
+
+        function obterPendenciasTreino() {
+            const pendentes = [];
+            if (!treinoAtivoExecucao || !Array.isArray(treinoAtivoExecucao.exercicios)) return pendentes;
+            treinoAtivoExecucao.exercicios.forEach((ex, exIdx) => {
+                const totalSeries = ex.qtdSeries || 4;
                 for (let sIdx = 0; sIdx < totalSeries; sIdx++) {
                     const p = progressoExecucao[exIdx]?.[sIdx];
-                    if (!p || !p.concluida || !serieCompleta(ex, exIdx, sIdx).ok) {
-                        pendentes++;
+                    const check = serieCompleta(ex, exIdx, sIdx);
+                    if (!p || !p.concluida || !check.ok) {
+                        pendentes.push(`${ex.nome} (Série ${sIdx + 1})`);
                     }
                 }
             });
+            return pendentes;
+        }
 
-            if (pendentes > 0) {
-                document.getElementById('texto-pendencias-treino').innerText = `Você ainda tem ${pendentes} série(s) sem concluir ou com campos obrigatórios em branco (carga, repetições/tempo e RPE, conforme o exercício). Conclua cada série para poder finalizar.`;
+        function tentarFinalizarTreino() {
+            const pendentes = obterPendenciasTreino();
+            if (pendentes.length > 0) {
+                document.getElementById('texto-pendencias-treino').innerText =
+                    `Ainda há ${pendentes.length} série(s) pendente(s) (${pendentes.slice(0, 3).join(', ')}${pendentes.length > 3 ? '...' : ''}). Conclua todas as séries ou descarte este treino.`;
                 document.getElementById('modal-pendencias-treino').classList.remove('hidden');
                 return;
             }
-
-            finalizarTreinoDefinitivo();
+            finalizarTreino();
         }
 
         function fecharModalPendencias() {
@@ -1379,264 +1316,225 @@
 
         function descartarTreinoAtivo() {
             fecharModalPendencias();
-            progressoExecucao = {};
             voltarParaListaTreinos();
         }
 
-        function buscarUltimoHistoricoExercicio(historicoAnterior, nomeExercicio) {
-            if (!Array.isArray(historicoAnterior) || !historicoAnterior.length) return null;
-            const alvo = String(nomeExercicio || '').trim().toLowerCase();
-            for (let i = historicoAnterior.length - 1; i >= 0; i--) {
-                const reg = historicoAnterior[i];
-                const listaEx = reg?.exerciciosRealizados || [];
-                const encontrado = listaEx.find(e => String(e.nome || '').trim().toLowerCase() === alvo);
-                if (encontrado && Array.isArray(encontrado.series) && encontrado.series.length > 0) {
-                    return encontrado;
-                }
-            }
-            return null;
+        function obterMapaCargaAnteriorPorExercicio() {
+            const mapa = {};
+            const historico = Array.isArray(alunoDados?.historico) ? alunoDados.historico : [];
+            historico.forEach(sessao => {
+                (sessao.exerciciosRealizados || []).forEach(exR => {
+                    const nomeKey = (exR.nome || '').trim().toLowerCase();
+                    if (!nomeKey) return;
+                    const maxSessao = Math.max(0, ...(exR.series || []).map(s => parseFloat(s.carga) || 0));
+                    mapa[nomeKey] = maxSessao;
+                });
+            });
+            return mapa;
         }
 
-        function calcularEstatisticasExercicio(exRealizado) {
-            const series = exRealizado?.series || [];
-            let cargaMax = 0;
-            let repsTotais = 0;
-            let volumeTotal = 0;
-            let tempoTotal = 0;
-
-            series.forEach(s => {
-                tempoTotal += parseInt(s.tempoSeg, 10) || 0;
-                const c = parseFloat(s.carga) || 0;
-                const r = parseInt(s.reps, 10) || 0;
-                if (c > cargaMax) cargaMax = c;
-                repsTotais += r;
-                volumeTotal += c * r;
-
-                if (Array.isArray(s.drops)) {
-                    s.drops.forEach(d => {
-                        const dc = parseFloat(d.carga) || 0;
-                        const dr = parseInt(d.reps, 10) || 0;
-                        if (dc > cargaMax) cargaMax = dc;
-                        repsTotais += dr;
-                        volumeTotal += dc * dr;
-                    });
-                }
-            });
-
-            const qtdSeries = series.length || 1;
-            const densidadePorSerie = Math.round(volumeTotal / qtdSeries);
-
-            return {
-                cargaMax,
-                repsTotais,
-                tempoTotal,
-                volumeTotal: Math.round(volumeTotal),
-                qtdSeries: series.length,
-                densidadePorSerie
-            };
+        function formatarNumeroBR(num) {
+            return Number(num || 0).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
         }
 
-        function exibirTelaResumoPosTreino(novoRegistro, historicoAnterior) {
-            pararCronometro();
-            document.getElementById('sec-execucao-treino').classList.add('hidden');
-            document.getElementById('sec-resumo-treino').classList.remove('hidden');
+        function renderizarResumoPosTreino(registroSessao, resumoExercicios) {
+            document.getElementById('resumo-titulo-treino').innerText = registroSessao.treinoNome;
+            document.getElementById('resumo-subtitulo-data').innerText = new Date(registroSessao.data).toLocaleString('pt-BR');
 
-            document.getElementById('resumo-titulo-treino').innerText = novoRegistro.treinoNome;
-            document.getElementById('resumo-subtitulo-data').innerText = new Date(novoRegistro.data).toLocaleString('pt-BR', {
-                day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'
-            });
-
-            const ultimoMesmoTreino = [...historicoAnterior].reverse().find(h => h.treinoId === novoRegistro.treinoId || h.treinoNome === novoRegistro.treinoNome);
-            let diffVolumeHtml = '<span class="text-[10px] text-slate-400">1º registro deste treino</span>';
-            if (ultimoMesmoTreino && ultimoMesmoTreino.volume > 0) {
-                const diffPct = ((novoRegistro.volume - ultimoMesmoTreino.volume) / ultimoMesmoTreino.volume) * 100;
-                const sinal = diffPct >= 0 ? '+' : '';
-                const cor = diffPct >= 0 ? 'text-emerald-400' : 'text-amber-400';
-                diffVolumeHtml = `<span class="text-[10px] font-bold ${cor}">${sinal}${diffPct.toFixed(1)}% vs anterior</span>`;
-            }
-
-            const densidadeGeralSerie = novoRegistro.qtdSeriesValidadas > 0
-                ? Math.round(novoRegistro.volume / novoRegistro.qtdSeriesValidadas)
+            const cargaMediaSessao = registroSessao.qtdSeriesValidadas > 0
+                ? registroSessao.volume / Math.max(1, resumoExercicios.reduce((acc, item) => acc + item.totalReps, 0))
                 : 0;
 
             document.getElementById('resumo-cards-gerais').innerHTML = `
-                <div class="bg-black/75 border border-slate-800 rounded-xl p-3">
-                    <div class="text-[9px] text-slate-400 uppercase font-bold">Volume Total (Carga × Reps)</div>
-                    <div class="text-lg font-black text-white mt-0.5">${Math.round(novoRegistro.volume).toLocaleString('pt-BR')} kg</div>
-                    <div class="mt-0.5">${diffVolumeHtml}</div>
+                <div class="bg-black/70 border border-slate-800 rounded-xl p-3 text-center">
+                    <div class="text-[9px] uppercase font-bold text-slate-400">Volume Total</div>
+                    <div class="text-base font-black text-af-orange mt-0.5">${formatarNumeroBR(registroSessao.volume)} kg</div>
                 </div>
-                <div class="bg-black/75 border border-slate-800 rounded-xl p-3">
-                    <div class="text-[9px] text-slate-400 uppercase font-bold">Densidade Média / Série</div>
-                    <div class="text-lg font-black text-af-orange mt-0.5">${densidadeGeralSerie.toLocaleString('pt-BR')} kg/série</div>
-                    <div class="text-[10px] text-slate-400 mt-0.5">${novoRegistro.qtdSeriesValidadas} série(s) concluída(s)</div>
+                <div class="bg-black/70 border border-slate-800 rounded-xl p-3 text-center">
+                    <div class="text-[9px] uppercase font-bold text-slate-400">Séries Validadas</div>
+                    <div class="text-base font-black text-emerald-400 mt-0.5">${registroSessao.qtdSeriesValidadas}</div>
+                </div>
+                <div class="bg-black/70 border border-slate-800 rounded-xl p-3 text-center">
+                    <div class="text-[9px] uppercase font-bold text-slate-400">Média / Rep</div>
+                    <div class="text-base font-black text-white mt-0.5">${formatarNumeroBR(cargaMediaSessao)} kg</div>
+                </div>
+                <div class="bg-black/70 border border-slate-800 rounded-xl p-3 text-center">
+                    <div class="text-[9px] uppercase font-bold text-slate-400">Status da Carga</div>
+                    <div class="text-xs font-black mt-1 ${registroSessao.comparativo === 'mais' ? 'text-emerald-400' : (registroSessao.comparativo === 'menos' ? 'text-rose-400' : 'text-af-orange')}">
+                        ${registroSessao.comparativo === 'mais' ? '▲ Mais Peso' : (registroSessao.comparativo === 'menos' ? '▼ Menos Peso' : '= Mesmo Peso')}
+                    </div>
                 </div>
             `;
 
-            const destaques = [];
-            const linhasTabela = (novoRegistro.exerciciosRealizados || []).map(exAtual => {
-                const statsAtual = calcularEstatisticasExercicio(exAtual);
-                const anteriorEx = buscarUltimoHistoricoExercicio(historicoAnterior, exAtual.nome);
-                const statsAnt = anteriorEx ? calcularEstatisticasExercicio(anteriorEx) : null;
+            const evolucoes = resumoExercicios.filter(item => !item.semCarga && item.cargaAnterior > 0 && item.diferencaCarga !== 0);
+            const destaquesEl = document.getElementById('resumo-destaques-evolucao');
+            if (!evolucoes.length) {
+                destaquesEl.innerHTML = `<div class="bg-black/50 border border-slate-800/80 rounded-xl p-2.5 text-[11px] text-slate-400 text-center">Carga mantida em relação ao último registro deste treino.</div>`;
+            } else {
+                destaquesEl.innerHTML = evolucoes.map(item => {
+                    const subiu = item.diferencaCarga > 0;
+                    return `
+                        <div class="bg-black/65 border ${subiu ? 'border-emerald-500/40 text-emerald-300' : 'border-rose-500/40 text-rose-300'} rounded-xl px-3 py-2 text-[11px] flex justify-between items-center font-bold">
+                            <span>${subiu ? '🚀 Subiu carga' : '⚠️ Carga menor'}: ${escapeHtml(item.nome)}</span>
+                            <span>${subiu ? '+' : ''}${formatarNumeroBR(item.diferencaCarga)} kg (${formatarNumeroBR(item.cargaMax)} kg)</span>
+                        </div>
+                    `;
+                }).join('');
+            }
 
-                let badgesStatus = [];
-                let diffCargaTxt = '';
-                let diffRepsTxt = '';
-
-                if (!statsAnt) {
-                    badgesStatus.push('<span class="inline-block text-[9px] bg-slate-800 text-slate-300 px-1.5 py-0.5 rounded font-bold">🆕 Base inicial</span>');
-                } else {
-                    const diffCarga = statsAtual.cargaMax - statsAnt.cargaMax;
-                    const diffReps = statsAtual.repsTotais - statsAnt.repsTotais;
-
-                    if (!exAtual.semCarga && diffCarga > 0) {
-                        badgesStatus.push(`<span class="inline-block text-[9px] bg-emerald-950 text-emerald-400 border border-emerald-700/60 px-1.5 py-0.5 rounded font-black">📈 +${diffCarga} kg</span>`);
-                        diffCargaTxt = `<div class="text-[9px] text-emerald-400 font-bold">+${diffCarga} kg</div>`;
-                        destaques.push(`💪 <b>${escapeHtml(exAtual.nome)}</b>: aumentou a carga máxima de <b>${statsAnt.cargaMax} kg</b> para <b>${statsAtual.cargaMax} kg</b>!`);
-                    } else if (diffCarga < 0) {
-                        diffCargaTxt = `<div class="text-[9px] text-slate-500">${diffCarga} kg</div>`;
-                    }
-
-                    if (diffReps > 0) {
-                        badgesStatus.push(`<span class="inline-block text-[9px] bg-orange-950 text-af-orange border border-orange-700/60 px-1.5 py-0.5 rounded font-black">🔥 +${diffReps} reps</span>`);
-                        diffRepsTxt = `<div class="text-[9px] text-af-orange font-bold">+${diffReps} reps</div>`;
-                        destaques.push(`🔥 <b>${escapeHtml(exAtual.nome)}</b>: fez <b>+${diffReps} repetições</b> no total comparado ao último treino (${statsAtual.repsTotais} vs ${statsAnt.repsTotais}).`);
-                    } else if (diffReps < 0) {
-                        diffRepsTxt = `<div class="text-[9px] text-slate-500">${diffReps} reps</div>`;
-                    }
-
-                    if ((exAtual.semCarga || diffCarga === 0) && diffReps === 0) {
-                        badgesStatus.push('<span class="inline-block text-[9px] bg-sky-950/70 text-sky-300 px-1.5 py-0.5 rounded font-bold">⚖️ Manteve o desempenho</span>');
-                    }
-                }
+            document.getElementById('resumo-tabela-corpo').innerHTML = resumoExercicios.map(item => {
+                const diffBadge = (!item.semCarga && item.cargaAnterior > 0 && item.diferencaCarga !== 0)
+                    ? `<span class="ml-1 text-[9px] font-black ${item.diferencaCarga > 0 ? 'text-emerald-400' : 'text-rose-400'}">(${item.diferencaCarga > 0 ? '+' : ''}${formatarNumeroBR(item.diferencaCarga)})</span>`
+                    : '';
+                const volPorSerie = item.seriesCount > 0 ? item.volume / item.seriesCount : 0;
+                const cargaTxt = item.semCarga ? '—' : `${formatarNumeroBR(item.cargaMax)} kg${diffBadge}`;
+                const repsTxt = item.tempo ? `${item.totalReps} s` : `${item.totalReps}`;
+                const volTxt = item.semCarga ? `${item.seriesCount}x` : `${formatarNumeroBR(volPorSerie)} kg`;
 
                 return `
                     <tr>
-                        <td class="p-2.5 align-top">
-                            <div class="font-bold text-white leading-tight">${escapeHtml(exAtual.nome)}</div>
-                            <div class="text-[9px] text-slate-400 mb-1">${statsAtual.qtdSeries} série(s)</div>
-                            <div class="flex flex-wrap gap-1">${badgesStatus.join('')}</div>
-                        </td>
-                        <td class="p-2.5 text-center align-top font-black text-white">
-                            ${exAtual.semCarga ? '—' : `${statsAtual.cargaMax} kg
-                            ${diffCargaTxt}`}
-                        </td>
-                        <td class="p-2.5 text-center align-top font-bold text-slate-200">
-                            ${statsAtual.tempoTotal > 0 && statsAtual.repsTotais === 0 ? `${statsAtual.tempoTotal} s` : `${statsAtual.repsTotais}
-                            ${diffRepsTxt}`}
-                        </td>
-                        <td class="p-2.5 text-right align-top">
-                            ${exAtual.semCarga ? '<div class="font-black text-slate-500">—</div>' : `<div class="font-black text-af-orange">${statsAtual.volumeTotal.toLocaleString('pt-BR')} kg</div>
-                            <div class="text-[9px] text-slate-400">${statsAtual.densidadePorSerie} kg/série</div>`}
-                        </td>
+                        <td class="p-2.5 font-bold text-slate-200">${escapeHtml(item.nome)}</td>
+                        <td class="p-2.5 text-center font-bold text-white">${cargaTxt}</td>
+                        <td class="p-2.5 text-center font-bold text-slate-300">${repsTxt}</td>
+                        <td class="p-2.5 text-right font-black text-af-orange">${volTxt}</td>
                     </tr>
                 `;
             }).join('');
 
-            document.getElementById('resumo-tabela-corpo').innerHTML = linhasTabela;
-
-            const containerDestaques = document.getElementById('resumo-destaques-evolucao');
-            if (destaques.length > 0) {
-                containerDestaques.innerHTML = `
-                    <div class="bg-emerald-950/30 border border-emerald-500/40 rounded-xl p-3 space-y-1">
-                        <div class="text-[10px] font-black text-emerald-400 uppercase tracking-wider">Destaques de Evolução Hoje</div>
-                        ${destaques.map(d => `<p class="text-[11px] text-slate-200 leading-snug">${d}</p>`).join('')}
-                    </div>
-                `;
-            } else {
-                containerDestaques.innerHTML = '';
-            }
-
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+            document.getElementById('sec-execucao-treino').classList.add('hidden');
+            document.getElementById('sec-lista-treinos').classList.add('hidden');
+            document.getElementById('resumo-treino-treino')?.classList.add('hidden');
+            document.getElementById('sec-resumo-treino').classList.remove('hidden');
         }
 
-        async function finalizarTreinoDefinitivo() {
+        async function finalizarTreino() {
+            pararCronometro();
             let volumeTotal = 0;
             let seriesValidadas = 0;
             const exerciciosRealizados = [];
+            const resumoExercicios = [];
+            const mapaCargaAnterior = obterMapaCargaAnteriorPorExercicio();
 
-            (treinoAtivoExecucao.exercicios || []).forEach((ex, exIdx) => {
-                const seriesProg = progressoExecucao[exIdx] || {};
-                const seriesRealizadas = [];
-                let volEx = 0;
+            treinoAtivoExecucao.exercicios.forEach((ex, exIdx) => {
+                const seriesFeitas = [];
+                const totalSeries = ex.qtdSeries || 4;
+                const semCarga = exercicioSemCargaAluno(ex);
+                let exVolume = 0;
+                let exCargaMax = 0;
+                let exTotalReps = 0;
 
-                Object.keys(seriesProg).forEach(sIdx => {
-                    const s = seriesProg[sIdx];
-                    if (s && s.concluida) {
-                        const semCargaEx = exercicioSemCargaAluno(ex);
-                        const ehTempo = serieEhTempo(ex, Number(sIdx));
-                        const carga = semCargaEx ? 0 : (parseFloat(s.carga) || 0);
-                        const valorInformado = parseInt(s.reps, 10) || 0;
-                        const reps = ehTempo ? 0 : valorInformado;
-                        const tempoSeg = ehTempo ? valorInformado : null;
-                        const rpe = parseFloat(s.rpe) || null;
-                        let volSerie = carga * reps;
+                for (let sIdx = 0; sIdx < totalSeries; sIdx++) {
+                    const p = progressoExecucao[exIdx]?.[sIdx];
+                    if (p && p.concluida) {
+                        const ehTempo = serieEhTempo(ex, sIdx);
+                        const c = semCarga ? 0 : (parseFloat(p.carga) || 0);
+                        const r = ehTempo ? 0 : (parseInt(p.reps, 10) || 0);
+                        const tempoSeg = ehTempo ? (parseInt(p.reps, 10) || 0) : 0;
+                        const rpe = ex.exigeRpe === false ? null : (p.rpe !== '' ? parseFloat(p.rpe) : null);
 
-                        const dropsArr = [];
-                        if (s.drops && typeof s.drops === 'object') {
-                            Object.keys(s.drops).forEach(dKey => {
-                                const dObj = s.drops[dKey];
-                                const dCarga = parseFloat(dObj?.carga) || 0;
-                                const dReps = parseInt(dObj?.reps, 10) || 0;
-                                if (dCarga > 0 || dReps > 0) {
-                                    volSerie += dCarga * dReps;
-                                    dropsArr.push({ drop: Number(dKey), carga: dCarga, reps: dReps });
+                        let serieVol = semCarga ? 0 : (c * r);
+                        let serieCargaMax = c;
+                        let serieReps = r;
+
+                        const dropsRegistrados = [];
+                        if (p.drops && typeof p.drops === 'object') {
+                            Object.keys(p.drops).forEach(dKey => {
+                                const dv = p.drops[dKey];
+                                const dc = semCarga ? 0 : (parseFloat(dv?.carga) || 0);
+                                const dr = parseInt(dv?.reps, 10) || 0;
+                                if (dc > 0 || dr > 0) {
+                                    dropsRegistrados.push({ drop: Number(dKey), carga: dc, reps: dr });
+                                    serieVol += semCarga ? 0 : (dc * dr);
+                                    if (dc > serieCargaMax) serieCargaMax = dc;
+                                    serieReps += dr;
                                 }
                             });
                         }
 
-                        volEx += volSerie;
+                        seriesFeitas.push({ carga: c, reps: r, tempoSeg, rpe, drops: dropsRegistrados });
+                        volumeTotal += serieVol;
+                        exVolume += serieVol;
+                        if (serieCargaMax > exCargaMax) exCargaMax = serieCargaMax;
+                        exTotalReps += ehTempo ? tempoSeg : serieReps;
                         seriesValidadas++;
-                        const registroSerie = { carga, reps, rpe, drops: dropsArr };
-                        if (ehTempo) registroSerie.tempoSeg = tempoSeg;
-                        seriesRealizadas.push(registroSerie);
                     }
-                });
+                }
 
-                volumeTotal += volEx;
-                exerciciosRealizados.push({
-                    nome: ex.nome,
-                    musculo: ex.musculo,
-                    semCarga: exercicioSemCargaAluno(ex),
-                    ...(ex.prescricao ? { alvo: { carga: ex.prescricao.carga, repsMin: ex.prescricao.faixa.min, repsMax: ex.prescricao.faixa.max, rpe: ex.prescricao.rpeAlvo } } : {}),
-                    volume: volEx,
-                    series: seriesRealizadas
-                });
+                if (seriesFeitas.length > 0) {
+                    const nomeKey = (ex.nome || '').trim().toLowerCase();
+                    const cargaAnterior = mapaCargaAnterior[nomeKey] || 0;
+                    const diferencaCarga = exCargaMax - cargaAnterior;
+                    const cfg0 = (ex.seriesConfig || [])[0];
+                    const ehTempoEx = semCarga && cfg0?.tipoMeta === 'tempo';
+
+                    exerciciosRealizados.push({ nome: ex.nome, musculo: ex.musculo, semCarga, series: seriesFeitas, volume: exVolume });
+                    resumoExercicios.push({
+                        nome: ex.nome,
+                        cargaMax: exCargaMax,
+                        cargaAnterior,
+                        diferencaCarga,
+                        totalReps: exTotalReps,
+                        volume: exVolume,
+                        seriesCount: seriesFeitas.length,
+                        semCarga,
+                        tempo: ehTempoEx
+                    });
+                }
             });
 
-            const historicoAnterior = Array.isArray(alunoDados.historico) ? [...alunoDados.historico] : [];
-            const ultimoMesmoTreino = [...historicoAnterior].reverse().find(h => h.treinoId === treinoAtivoExecucao.id || h.treinoNome === treinoAtivoExecucao.nome);
-            const comparativo = (ultimoMesmoTreino && volumeTotal < ultimoMesmoTreino.volume) ? 'menos' : 'mais';
+            let comparativo = 'mesmo';
+            const ultimoHist = (alunoDados.historico && alunoDados.historico.length > 0) ? alunoDados.historico[alunoDados.historico.length - 1] : null;
+            if (ultimoHist) {
+                if (volumeTotal > (ultimoHist.volume || 0)) comparativo = 'mais';
+                else if (volumeTotal < (ultimoHist.volume || 0)) comparativo = 'menos';
+            }
 
             const novoRegistro = {
                 data: new Date().toISOString(),
                 treinoId: treinoAtivoExecucao.id,
                 treinoNome: treinoAtivoExecucao.nome,
-                ...(treinoAtivoExecucao.contextoPeriodizacao && treinoAtivoExecucao.contextoPeriodizacao.ondulatoria ? {
-                    periodizacao: 'ondulatoria',
-                    fase: `${treinoAtivoExecucao.contextoPeriodizacao.fase.nome} ${treinoAtivoExecucao.contextoPeriodizacao.fase.min}–${treinoAtivoExecucao.contextoPeriodizacao.fase.max} RM`,
-                    semanaPeriodizacao: treinoAtivoExecucao.contextoPeriodizacao.semana
-                } : {}),
                 volume: volumeTotal,
                 qtdSeriesValidadas: seriesValidadas,
                 comparativo,
                 exerciciosRealizados
             };
 
-            const historicoAtualizado = [...historicoAnterior, novoRegistro];
+            const historicoAtualizado = Array.isArray(alunoDados.historico) ? [...alunoDados.historico, novoRegistro] : [novoRegistro];
+            alunoDados.historico = historicoAtualizado;
 
             try {
-                const { error } = await supabaseClient.from('alunos').update({ historico: historicoAtualizado }).eq('id', alunoDados.id);
-                if (error) throw error;
-                alunoDados.historico = historicoAtualizado;
-                exibirTelaResumoPosTreino(novoRegistro, historicoAnterior);
+                await supabaseClient.from('alunos').update({ historico: historicoAtualizado }).eq('id', alunoDados.id);
+                renderizarResumoPosTreino(novoRegistro, resumoExercicios);
             } catch (err) {
                 alert('Erro ao salvar treino: ' + err.message);
             }
         }
 
+        function abrirModalLayout() { document.getElementById('modal-layout-aluno').classList.remove('hidden'); }
+        function fecharModalLayout() { document.getElementById('modal-layout-aluno').classList.add('hidden'); }
+        function escolherLayoutAluno(tipo) {
+            layoutAluno = tipo;
+            localStorage.setItem('af_layout_aluno', tipo);
+            fecharModalLayout();
+            if (treinoAtivoExecucao) renderizarExerciciosExecucao();
+        }
+
         function escapeHtml(t) { return String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
-        window.onload = () => { carregarDadosAluno(); };
+        window.onload = () => {
+            const params = new URLSearchParams(window.location.search);
+            const tokenNaUrl = extrairTokenLimpo(params.get('token') || params.get('t') || '');
+            if (!tokenNaUrl) {
+                try {
+                    const tokenSalvo = extrairTokenLimpo(localStorage.getItem(STORAGE_TOKEN_ALUNO_KEY) || '');
+                    if (tokenSalvo) {
+                        window.location.replace(`${window.location.pathname}?token=${encodeURIComponent(tokenSalvo)}`);
+                        return;
+                    }
+                } catch (e) {}
+            }
+            carregarDadosAluno();
+        };
     </script>
 </body>
 </html>

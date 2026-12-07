@@ -970,7 +970,16 @@
             window.scrollTo({ top: 0 });
 
             if (aba === 'inicio') { Promise.all([carregarAlunos(), carregarAgenda()]).then(renderizarInicio); }
-            if (aba === 'alunos') { carregarAlunos().then(atualizarResumoAgendaTelaAlunos); }
+            if (aba === 'alunos') {
+                alunoSelecionado = null;
+                const viewDetalhe = document.getElementById('view-detalhe-aluno');
+                const viewMontar = document.getElementById('view-montar-exercicios');
+                const viewLista = document.getElementById('view-lista-alunos');
+                if (viewDetalhe) viewDetalhe.classList.add('hidden');
+                if (viewMontar) viewMontar.classList.add('hidden');
+                if (viewLista) viewLista.classList.remove('hidden');
+                carregarAlunos().then(atualizarResumoAgendaTelaAlunos);
+            }
             if (aba === 'desempenho') { carregarAlunos().then(renderizarDashboardDesempenho); }
             if (aba === 'financeiro') carregarFinanceiro();
             if (aba === 'agenda') { carregarAgenda().then(renderizarGradeAgenda); }
