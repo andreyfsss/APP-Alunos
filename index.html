@@ -1907,8 +1907,9 @@
                 const pausasRestPause = Array.from(item.querySelectorAll('.input-pausa-restpause')).map(inp => parseInt(inp.value) || 15);
                 const descansoIntra = pausasRestPause[0] || parseInt(item.querySelector('.input-descanso-intra')?.value) || 15;
                 const repsSugeridas = item.querySelector('.input-reps-sugeridas').value.trim() || '10 a 12';
+                const observacao = (item.querySelector('.input-observacao-serie')?.value || '').trim();
 
-                seriesConfig.push({ num, metodo, tipoMeta, descanso, repsSugeridas, qtdDrops, pausasRestPause, descansoIntra });
+                seriesConfig.push({ num, metodo, tipoMeta, descanso, repsSugeridas, observacao, qtdDrops, pausasRestPause, descansoIntra });
             });
 
             const treino = treinosDoAluno.find(t => t.id === treinoAtivoId);
@@ -2045,6 +2046,7 @@
                     metodo: item.querySelector('.select-metodo-serie')?.value,
                     tipoMeta: item.querySelector('.input-tipo-meta').value,
                     repsSugeridas: item.querySelector('.input-reps-sugeridas').value,
+                    observacao: item.querySelector('.input-observacao-serie')?.value || '',
                     descanso: parseInt(item.querySelector('.input-descanso-serie').value) || 90,
                     qtdDrops: parseInt(item.querySelector('.input-qtd-drops')?.value) || 1,
                     pausasRestPause: pausasRestPause.length ? pausasRestPause : [15],
@@ -2068,6 +2070,7 @@
                 const metodoSel = sData.metodo || 'Série Normal';
                 const tipoMetaSel = (semCarga && sData.tipoMeta === 'tempo') ? 'tempo' : 'reps';
                 const repsSel = sData.repsSugeridas || (tipoMetaSel === 'tempo' ? '30' : '10 a 12');
+                const obsSel = sData.observacao || '';
                 const descansoSel = sData.descanso || 90;
                 const qtdDropsSel = sData.qtdDrops || 1;
                 const pausasList = Array.isArray(sData.pausasRestPause) && sData.pausasRestPause.length
@@ -2133,14 +2136,14 @@
                         </div>
                         <div>
                             <label class="label-meta-serie ${labelBase}">${tipoMetaSel === 'tempo' ? 'Meta de tempo (segundos)' : 'Meta de repetições'}</label>
-                            <input type="text" value="${repsSel}" placeholder="${tipoMetaSel === 'tempo' ? 'Ex: 30 ou 30 a 45' : 'Ex: 12 ou 10 a 12'}" class="input-reps-sugeridas ${inputBase}">
+                            <input type="text" value="${escapeHtml(repsSel)}" placeholder="${tipoMetaSel === 'tempo' ? 'Ex: 30 ou 30 a 45' : 'Ex: 12 ou 10 a 12'}" class="input-reps-sugeridas ${inputBase}">
                         </div>
                         ` : `
                         <input type="hidden" class="input-tipo-meta" value="reps">
                         <div class="grid grid-cols-5 gap-2.5">
                             <div class="col-span-3">
                                 <label class="${labelBase}">Meta Reps / Carga desta série</label>
-                                <input type="text" value="${repsSel}" placeholder="Ex: 12 ou 10 a 12" class="input-reps-sugeridas ${inputBase}">
+                                <input type="text" value="${escapeHtml(repsSel)}" placeholder="Ex: 12 ou 10 a 12" class="input-reps-sugeridas ${inputBase}">
                             </div>
                             <div class="col-span-2">
                                 <label class="${labelBase}">Descanso (s)</label>
@@ -2148,6 +2151,10 @@
                             </div>
                         </div>
                         `}
+                        <div>
+                            <label class="${labelBase}">Observação da série (opcional)</label>
+                            <input type="text" value="${escapeHtml(obsSel)}" placeholder="Ex: Segurar 2s embaixo, até a falha, etc." class="input-observacao-serie w-full bg-black border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-slate-200 placeholder:text-slate-600 focus:border-af-orange focus:outline-none">
+                        </div>
                     </div>
                 `;
             }

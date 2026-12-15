@@ -290,8 +290,10 @@
         let treinoAtivoExecucao = null;
         let progressoExecucao = {};
         let cronometroInterval = null;
+        let cronometroBackupTimeout = null;
         let segundosRestantes = 0;
         let alvoFimCronometroMs = 0;
+        let alertaCronometroDisparado = false;
         let audioCtx = null;
         let swRegistration = null;
         let layoutAluno = localStorage.getItem('af_layout_aluno') || 'detalhado';
@@ -334,29 +336,66 @@
                 if (!AudioContextClass) return;
                 if (!audioCtx) audioCtx = new AudioContextClass();
                 if (audioCtx.state === 'suspended') audioCtx.resume();
+                // Toca um pulso silencioso mínimo para desbloquear o áudio no iOS/Android
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                gain.gain.value = 0.0001;
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start(0);
+                osc.stop(audioCtx.currentTime + 0.01);
             } catch (e) {}
         }
 
         function tocarSomDescansoConcluido() {
             prepararAudioContext();
             try {
+                if (navigator.vibrate) {
+                    navigator.vibrate([300, 150, 300, 150, 500]);
+                }
+            } catch (e) {}
+            try {
                 if (audioCtx) {
+                    if (audioCtx.state === 'suspended') audioCtx.resume();
                     const agora = audioCtx.currentTime;
-                    const notas = [880, 1174.66, 880];
+                    const notas = [880, 1174.66, 1318.51, 1760];
                     notas.forEach((freq, idx) => {
-                        const inicio = agora + idx * 0.22;
+                        const inicio = agora + idx * 0.2;
                         const osc = audioCtx.createOscillator();
                         const gain = audioCtx.createGain();
-                        osc.type = 'sine';
+                        osc.type = 'triangle';
                         osc.frequency.setValueAtTime(freq, inicio);
                         gain.gain.setValueAtTime(0.001, inicio);
-                        gain.gain.exponentialRampToValueAtTime(0.28, inicio + 0.02);
-                        gain.gain.exponentialRampToValueAtTime(0.001, inicio + 0.19);
+                        gain.gain.exponentialRampToValueAtTime(0.45, inicio + 0.02);
+                        gain.gain.exponentialRampToValueAtTime(0.001, inicio + 0.18);
                         osc.connect(gain);
                         gain.connect(audioCtx.destination);
                         osc.start(inicio);
-                        osc.stop(inicio + 0.2);
+                        osc.stop(inicio + 0.19);
                     });
+                }
+            } catch (e) {}
+        }
+
+        async function agendarNotificacaoSegundoPlano(alvoMs) {
+            try {
+                const reg = swRegistration || (navigator.serviceWorker && await navigator.serviceWorker.ready);
+                if (reg && reg.active) {
+                    reg.active.postMessage({
+                        type: 'AGENDAR_DESCANSO',
+                        alvoMs: alvoMs,
+                        titulo: '⏱️ Descanso concluído!',
+                        body: 'Seu tempo de descanso acabou. Bora para a próxima série!'
+                    });
+                }
+            } catch (e) {}
+        }
+
+        async function cancelarNotificacaoSegundoPlano() {
+            try {
+                const reg = swRegistration || (navigator.serviceWorker && await navigator.serviceWorker.ready);
+                if (reg && reg.active) {
+                    reg.active.postMessage({ type: 'CANCELAR_DESCANSO' });
                 }
             } catch (e) {}
         }
@@ -369,9 +408,10 @@
                 icon: 'apple-touch-icon.png',
                 badge: 'favicon-32.png',
                 vibrate: [300, 150, 300, 150, 500],
-                tag: 'afpro-descanso',
+                tag: 'afpro-descanso-' + Date.now(),
                 renotify: true,
-                requireInteraction: true
+                requireInteraction: true,
+                silent: false
             };
 
             try {
@@ -1118,6 +1158,13 @@
                                 <span class="text-[10px] text-slate-400 font-bold">${metodoSemDescansoEntreEx ? '🔗 Sem pausa → próximo' : `⏱️ ${s.descanso}s`}</span>
                             </div>
 
+                            ${s.observacao && String(s.observacao).trim() ? `
+                                <div class="bg-amber-950/35 border border-amber-500/40 rounded-xl px-2.5 py-2 text-[11px] text-amber-200 leading-snug flex items-start gap-1.5">
+                                    <span class="shrink-0">📝</span>
+                                    <span><strong class="text-amber-400 uppercase text-[10px] mr-1">Obs:</strong>${escapeHtml(String(s.observacao).trim())}</span>
+                                </div>
+                            ` : ''}
+
                             ${renderizarBadgeEExplicacaoMetodo(s, exIdx, sIdx)}
 
                             <div class="grid ${gridCols} gap-2">
@@ -1221,7 +1268,16 @@
             renderizarExerciciosExecucao();
         }
 
+        function concluirAlertaCronometro() {
+            if (alertaCronometroDisparado) return;
+            alertaCronometroDisparado = true;
+            pararCronometro(true);
+            tocarSomDescansoConcluido();
+            dispararNotificacaoTelaBloqueada();
+        }
+
         function sincronizarDisplayCronometro() {
+            if (!alvoFimCronometroMs) return;
             const agora = Date.now();
             const faltam = Math.max(0, Math.ceil((alvoFimCronometroMs - agora) / 1000));
             segundosRestantes = faltam;
@@ -1231,56 +1287,61 @@
             document.getElementById('display-tempo-cronometro').innerText = `${mins}:${segs}`;
 
             if (faltam <= 0) {
-                pararCronometro();
-                tocarSomDescansoConcluido();
-                dispararNotificacaoTelaBloqueada();
+                concluirAlertaCronometro();
             }
+        }
+
+        function reagendarTimersCronometro() {
+            if (cronometroInterval) clearInterval(cronometroInterval);
+            if (cronometroBackupTimeout) clearTimeout(cronometroBackupTimeout);
+            const restanteMs = Math.max(0, alvoFimCronometroMs - Date.now());
+            cronometroInterval = setInterval(sincronizarDisplayCronometro, 250);
+            cronometroBackupTimeout = setTimeout(sincronizarDisplayCronometro, restanteMs + 50);
+            agendarNotificacaoSegundoPlano(alvoFimCronometroMs);
         }
 
         function iniciarCronometro(segundos) {
             pararCronometro();
             const duracao = Math.max(1, parseInt(segundos, 10) || 90);
+            alertaCronometroDisparado = false;
             alvoFimCronometroMs = Date.now() + duracao * 1000;
             segundosRestantes = duracao;
             document.getElementById('card-cronometro').classList.remove('hidden');
-            sincizarDisplayCronometro();
-            cronometroInterval = setInterval(sincronizarDisplayCronometro, 250);
-        }
-
-        function sincizarDisplayCronometro() {
-            const agora = Date.now();
-            const faltam = Math.max(0, Math.ceil((alvoFimCronometroMs - agora) / 1000));
-            segundosRestantes = faltam;
-
-            const mins = String(Math.floor(faltam / 60)).padStart(2, '0');
-            const segs = String(faltam % 60).padStart(2, '0');
-            document.getElementById('display-tempo-cronometro').innerText = `${mins}:${segs}`;
-
-            if (faltam <= 0) {
-                pararCronometro();
-                tocarSomDescansoConcluido();
-                dispararNotificacaoTelaBloqueada();
-            }
+            sincronizarDisplayCronometro();
+            reagendarTimersCronometro();
         }
 
         document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'visible' && alvoFimCronometroMs > 0) {
-                sincizarDisplayCronometro();
+            if (alvoFimCronometroMs > 0) {
+                sincronizarDisplayCronometro();
             }
         });
 
-        function pararCronometro() {
+        window.addEventListener('focus', () => {
+            if (alvoFimCronometroMs > 0) {
+                sincronizarDisplayCronometro();
+            }
+        });
+
+        function pararCronometro(manterFlagAlerta = false) {
             if (cronometroInterval) clearInterval(cronometroInterval);
+            if (cronometroBackupTimeout) clearTimeout(cronometroBackupTimeout);
             cronometroInterval = null;
+            cronometroBackupTimeout = null;
             alvoFimCronometroMs = 0;
             segundosRestantes = 0;
+            if (!manterFlagAlerta) alertaCronometroDisparado = false;
+            cancelarNotificacaoSegundoPlano();
             document.getElementById('card-cronometro').classList.add('hidden');
         }
 
         function ajustarTempoCronometro(delta) {
             if (!alvoFimCronometroMs) return;
             alvoFimCronometroMs = Math.max(Date.now(), alvoFimCronometroMs + delta * 1000);
-            sincizarDisplayCronometro();
+            sincronizarDisplayCronometro();
+            if (alvoFimCronometroMs > 0) {
+                reagendarTimersCronometro();
+            }
         }
 
         function obterPendenciasTreino() {
