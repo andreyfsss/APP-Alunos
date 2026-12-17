@@ -567,6 +567,51 @@
                         </div>
                     </div>
 
+                    <div id="painel-pesquisa-satisfacao-admin" class="bg-af-card rounded-2xl p-4 space-y-3 shadow-lg border border-af-orange/30">
+                        <div class="flex flex-wrap justify-between items-center gap-2">
+                            <div class="flex items-center gap-2">
+                                <span class="text-sm">📝</span>
+                                <div>
+                                    <h3 class="font-bold text-xs text-af-orange uppercase tracking-wider">Pesquisa de Satisfação</h3>
+                                    <p class="text-[10px] text-slate-400">Lance no fim de semana para o aluno responder no app</p>
+                                </div>
+                            </div>
+                            <span id="badge-status-pesquisa-admin" class="text-[10px] font-bold px-2.5 py-1 rounded-full bg-slate-900 border border-slate-700 text-slate-400">Inativa</span>
+                        </div>
+
+                        <div id="box-resposta-pesquisa-admin" class="hidden bg-emerald-950/35 border border-emerald-500/40 rounded-xl p-3 space-y-2.5">
+                            <div class="flex flex-wrap justify-between items-center gap-2">
+                                <div>
+                                    <span class="text-[10px] font-black text-emerald-400 uppercase tracking-wider block">✓ Resposta recebida!</span>
+                                    <span id="data-resposta-pesquisa-admin" class="text-[10px] text-slate-300"></span>
+                                </div>
+                            </div>
+                            <div class="flex flex-wrap gap-2">
+                                <button type="button" onclick="baixarRelatorioPesquisaTxt()" class="flex-1 bg-af-orange hover:bg-orange-600 text-black font-black py-2 px-3 rounded-xl text-xs shadow-md transition-all">📥 Baixar (.txt)</button>
+                                <button type="button" onclick="limparRespostaPesquisaDoApp()" class="flex-1 bg-rose-950/70 hover:bg-rose-900/70 text-rose-300 border border-rose-700/70 font-bold py-2 px-3 rounded-xl text-xs transition-all">🗑️ Limpar do app</button>
+                            </div>
+                        </div>
+
+                        <details id="detalhes-config-pesquisa" class="bg-black/45 border border-slate-800 rounded-xl">
+                            <summary class="cursor-pointer text-[11px] font-bold text-slate-300 p-3 flex justify-between items-center">
+                                <span>⚙️ Editar perguntas da pesquisa</span>
+                                <span class="text-[10px] text-slate-500 font-normal">adicionar / remover</span>
+                            </summary>
+                            <div class="px-3 pb-3 pt-1 space-y-2.5 border-t border-slate-800/80">
+                                <div id="lista-perguntas-pesquisa-admin" class="space-y-2"></div>
+                                <div class="flex flex-wrap gap-2 pt-1">
+                                    <button type="button" onclick="adicionarPerguntaPesquisaAdmin('nota')" class="flex-1 bg-black border border-slate-700 hover:border-af-orange text-slate-200 font-bold py-2 px-2.5 rounded-xl text-[11px]">+ Pergunta (Nota 1–5)</button>
+                                    <button type="button" onclick="adicionarPerguntaPesquisaAdmin('texto')" class="flex-1 bg-black border border-slate-700 hover:border-af-orange text-slate-200 font-bold py-2 px-2.5 rounded-xl text-[11px]">+ Pergunta (Texto)</button>
+                                </div>
+                                <button type="button" onclick="salvarPerguntasPesquisaAdmin()" class="w-full bg-slate-800 hover:bg-slate-700 text-white font-bold py-2 rounded-xl text-xs border border-slate-700">💾 Salvar perguntas</button>
+                            </div>
+                        </details>
+
+                        <div class="flex gap-2">
+                            <button type="button" id="btn-toggle-pesquisa-admin" onclick="alternarAtivacaoPesquisaAdmin()" class="flex-1 bg-af-orange hover:bg-orange-600 text-black font-black py-2.5 rounded-xl text-xs shadow-md transition-all">🚀 Lançar Pesquisa para o Aluno</button>
+                        </div>
+                    </div>
+
                     <div id="painel-volume-semanal"></div>
 
                     <div class="space-y-2">
@@ -769,9 +814,8 @@
 
                 <div class="grid grid-cols-1 md:grid-cols-12 gap-2.5 pt-1">
                     <div class="md:col-span-7">
-                        <label class="block text-[9px] text-slate-400 uppercase font-bold mb-1">Filtrar Aluno</label>
+                        <label class="block text-[9px] text-slate-400 uppercase font-bold mb-1">Aluno Selecionado</label>
                         <select id="des-select-aluno" onchange="mudarFiltroAlunoDesempenho(this.value)" class="w-full bg-black border border-slate-800 rounded-xl px-3 py-2.5 text-white text-xs font-bold focus:border-af-orange focus:outline-none">
-                            <option value="TODOS">👥 Todos os Alunos Ativos (Visão Geral)</option>
                         </select>
                     </div>
                     <div class="md:col-span-5">
@@ -786,7 +830,7 @@
 
                 <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <div id="des-pills-alunos" class="flex gap-1.5 overflow-x-auto pb-1 pt-0.5 flex-1"></div>
-                    <button onclick="mudarFiltroAlunosParadosDesempenho()" id="des-btn-filtro-parados" class="shrink-0 px-3 py-1.5 rounded-xl text-[11px] font-bold border border-slate-800 bg-black/70 text-slate-300 hover:border-af-orange/50 transition-all">⚠️ Alunos Parados (3d+)</button>
+                    <span id="des-badge-nivel-aluno" class="shrink-0 px-3 py-1.5 rounded-xl text-[11px] font-bold border border-af-orange/40 bg-black/80 text-af-orange">Nível: —</span>
                 </div>
             </div>
 
@@ -1323,6 +1367,7 @@
             const novo = lerPerfil('edit');
             const atual = perfilAtual();
             if (atual.metasVolume) novo.metasVolume = atual.metasVolume;
+            if (atual.pesquisaSatisfacao) novo.pesquisaSatisfacao = atual.pesquisaSatisfacao;
             if (await salvarPerfilAluno(novo)) {
                 const elResumo = document.getElementById('ficha-resumo');
                 if (elResumo) elResumo.innerText = resumoFicha(novo);
@@ -1539,6 +1584,7 @@
             }
             mostrarFichaAluno();
             renderizarTreinosAluno();
+            renderizarPainelPesquisaAdmin();
         }
 
         function voltarParaLista() {
@@ -2300,53 +2346,411 @@
             if (agendaNoServidor) await supabaseClient.from('agenda').delete().eq('slot', slotAgendaSelecionado);
         }
 
-        let desAlunoFiltro = 'TODOS';
+        let desAlunoFiltro = '';
         let desPeriodo = 'semanal';
         let desModoGrupo = 'series';
-        let desFiltroApenasParados = false;
 
-        function mudarFiltroAlunoDesempenho(id) { desAlunoFiltro = id || 'TODOS'; renderizarDashboardDesempenho(); }
-        function mudarFiltroAlunosParadosDesempenho() { desFiltroApenasParados = !desFiltroApenasParados; desAlunoFiltro = 'TODOS'; renderizarDashboardDesempenho(); }
-        function mudarPeriodoDesempenho(p) { desPeriodo = p; renderizarDashboardDesempenho(); }
-        function mudarModoGrupoDesempenho(m) { desModoGrupo = m; renderizarDashboardDesempenho(); }
+        function formatarNivelAlunoLabel(nivel) {
+            const mapa = {
+                iniciante: 'Iniciante',
+                intermediario: 'Intermediário',
+                avancado: 'Avançado'
+            };
+            return mapa[String(nivel || '').toLowerCase()] || 'Não informado';
+        }
+
+        function mudarFiltroAlunoDesempenho(id) {
+            desAlunoFiltro = id || '';
+            renderizarDashboardDesempenho();
+        }
+
+        function mudarPeriodoDesempenho(p) {
+            desPeriodo = p || 'semanal';
+            ['semanal', 'mensal', 'trimestral'].forEach(per => {
+                const btn = document.getElementById(`des-btn-${per}`);
+                if (!btn) return;
+                btn.className = per === desPeriodo
+                    ? 'flex-1 py-1.5 rounded-lg bg-af-orange text-black shadow-md transition-all'
+                    : 'flex-1 py-1.5 rounded-lg text-slate-400 hover:text-white transition-all';
+            });
+            renderizarDashboardDesempenho();
+        }
+
+        function mudarModoGrupoDesempenho(m) {
+            desModoGrupo = m || 'series';
+            const btnS = document.getElementById('des-btn-grupo-series');
+            const btnK = document.getElementById('des-btn-grupo-kg');
+            if (btnS) btnS.className = desModoGrupo === 'series' ? 'px-2.5 py-1 rounded-lg bg-af-orange text-black' : 'px-2.5 py-1 rounded-lg text-slate-400';
+            if (btnK) btnK.className = desModoGrupo === 'kg' ? 'px-2.5 py-1 rounded-lg bg-af-orange text-black' : 'px-2.5 py-1 rounded-lg text-slate-400';
+            renderizarDashboardDesempenho();
+        }
+
+        function filtrarHistoricoPorPeriodoDes(hist) {
+            const diasJanela = desPeriodo === 'mensal' ? 30 : (desPeriodo === 'trimestral' ? 90 : 7);
+            const corte = Date.now() - diasJanela * 86400000;
+            return (Array.isArray(hist) ? hist : []).filter(h => {
+                if (!h || !h.data) return false;
+                const ts = new Date(h.data).getTime();
+                return !isNaN(ts) && ts >= corte;
+            });
+        }
 
         function renderizarDashboardDesempenho() {
             const ativos = (alunosGlobais || []).filter(a => !a.arquivado);
+            const selectEl = document.getElementById('des-select-aluno');
+            const pillsEl = document.getElementById('des-pills-alunos');
+            const badgeNivelEl = document.getElementById('des-badge-nivel-aluno');
             const kpisEl = document.getElementById('des-kpis');
+            const grafVolEl = document.getElementById('des-grafico-volume-kg');
+            const grafSeriesEl = document.getElementById('des-grafico-series');
+            const mapaMuscularEl = document.getElementById('des-mapa-muscular');
+            const barrasGrupos = document.getElementById('des-barras-grupos');
+            const detalheEl = document.getElementById('des-bloco-detalhe');
             if (!kpisEl) return;
 
-            let totalSessoes = 0;
-            let volumeGeral = 0;
-            const grupamentosTotais = {};
+            if (!ativos.length) {
+                if (selectEl) selectEl.innerHTML = `<option value="">Nenhum aluno ativo</option>`;
+                if (pillsEl) pillsEl.innerHTML = '';
+                if (badgeNivelEl) badgeNivelEl.innerText = 'Nível: —';
+                kpisEl.innerHTML = `<div class="kpi-card col-span-full text-center text-xs text-slate-400">Cadastre um aluno ativo para visualizar o desempenho individual.</div>`;
+                if (grafVolEl) grafVolEl.innerHTML = '';
+                if (grafSeriesEl) grafSeriesEl.innerHTML = '';
+                if (mapaMuscularEl) mapaMuscularEl.innerHTML = '';
+                if (barrasGrupos) barrasGrupos.innerHTML = '';
+                if (detalheEl) detalheEl.innerHTML = '';
+                return;
+            }
 
-            ativos.forEach(al => {
-                const hist = Array.isArray(al.historico) ? al.historico : [];
-                totalSessoes += hist.length;
-                hist.forEach(h => {
-                    volumeGeral += h.volume || 0;
-                    (h.exerciciosRealizados || []).forEach(ex => {
-                        const m = ex.musculo || 'Outros';
-                        grupamentosTotais[m] = (grupamentosTotais[m] || 0) + (ex.series ? ex.series.length : 0);
-                    });
+            if (!ativos.some(a => String(a.id) === String(desAlunoFiltro))) {
+                desAlunoFiltro = String(ativos[0].id);
+            }
+
+            const alunoAtual = ativos.find(a => String(a.id) === String(desAlunoFiltro)) || ativos[0];
+            const perfil = (alunoAtual.perfil && typeof alunoAtual.perfil === 'object') ? alunoAtual.perfil : {};
+            const nivelTxt = formatarNivelAlunoLabel(perfil.nivel);
+
+            if (selectEl) {
+                selectEl.innerHTML = ativos.map(al => {
+                    const nv = formatarNivelAlunoLabel(al.perfil?.nivel);
+                    const sel = String(al.id) === String(alunoAtual.id) ? 'selected' : '';
+                    return `<option value="${escapeHtml(al.id)}" ${sel}>${escapeHtml(al.nome)} (${escapeHtml(nv)})</option>`;
+                }).join('');
+            }
+
+            if (pillsEl) {
+                pillsEl.innerHTML = ativos.map(al => {
+                    const ativoPill = String(al.id) === String(alunoAtual.id);
+                    return `<button type="button" onclick="mudarFiltroAlunoDesempenho('${escapeHtml(al.id)}')" class="shrink-0 px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-all ${ativoPill ? 'bg-af-orange text-black border-af-orange shadow-md' : 'bg-black/70 text-slate-300 border-slate-800 hover:border-af-orange/50'}">${escapeHtml(al.nome)}</button>`;
+                }).join('');
+            }
+
+            if (badgeNivelEl) {
+                badgeNivelEl.innerText = `Nível: ${nivelTxt}`;
+            }
+
+            const idsTreinosAtivos = new Set((alunoAtual.treinos || []).map(t => t.id));
+            const histBase = (Array.isArray(alunoAtual.historico) ? alunoAtual.historico : [])
+                .filter(h => !h.treinoId || idsTreinosAtivos.has(h.treinoId));
+            const histPeriodo = filtrarHistoricoPorPeriodoDes(histBase)
+                .slice()
+                .sort((a, b) => new Date(a.data) - new Date(b.data));
+
+            let totalSessoes = histPeriodo.length;
+            let volumeTotal = 0;
+            let totalSeries = 0;
+            const grupamentosSeries = {};
+            const grupamentosKg = {};
+            const porDia = {};
+
+            histPeriodo.forEach(h => {
+                volumeTotal += h.volume || 0;
+                totalSeries += h.qtdSeriesValidadas || 0;
+                NeonChart.somarDia(porDia, h);
+                (h.exerciciosRealizados || []).forEach(ex => {
+                    const m = ex.musculo || 'Outros';
+                    const qtdS = Array.isArray(ex.series) ? ex.series.length : 0;
+                    const volEx = (typeof ex.volume === 'number')
+                        ? ex.volume
+                        : (ex.series || []).reduce((acc, s) => acc + (parseFloat(s.carga) || 0) * (parseInt(s.reps, 10) || 0), 0);
+                    grupamentosSeries[m] = (grupamentosSeries[m] || 0) + qtdS;
+                    grupamentosKg[m] = (grupamentosKg[m] || 0) + volEx;
                 });
             });
 
             kpisEl.innerHTML = `
-                <div class="kpi-card"><div class="text-[10px] text-slate-400 font-bold uppercase">Alunos Ativos</div><div class="text-xl font-black text-white">${ativos.length}</div></div>
-                <div class="kpi-card"><div class="text-[10px] text-slate-400 font-bold uppercase">Sessões Realizadas</div><div class="text-xl font-black text-af-orange">${totalSessoes}</div></div>
-                <div class="kpi-card"><div class="text-[10px] text-slate-400 font-bold uppercase">Volume Total (kg)</div><div class="text-xl font-black text-emerald-400">${NeonChart.fmt(volumeGeral)}</div></div>
-                <div class="kpi-card"><div class="text-[10px] text-slate-400 font-bold uppercase">Média / Aluno</div><div class="text-xl font-black text-white">${ativos.length ? (totalSessoes / ativos.length).toFixed(1) : 0}</div></div>
+                <div class="kpi-card"><div class="text-[10px] text-slate-400 font-bold uppercase">Nível do Aluno</div><div class="text-xl font-black text-af-orange">${escapeHtml(nivelTxt)}</div></div>
+                <div class="kpi-card"><div class="text-[10px] text-slate-400 font-bold uppercase">Sessões no Período</div><div class="text-xl font-black text-white">${totalSessoes}</div></div>
+                <div class="kpi-card"><div class="text-[10px] text-slate-400 font-bold uppercase">Volume Total (kg)</div><div class="text-xl font-black text-emerald-400">${NeonChart.fmt(volumeTotal)}</div></div>
+                <div class="kpi-card"><div class="text-[10px] text-slate-400 font-bold uppercase">Séries Validadas</div><div class="text-xl font-black text-white">${totalSeries}</div></div>
             `;
 
-            const mapaMuscularEl = document.getElementById('des-mapa-muscular');
-            if (mapaMuscularEl) {
-                mapaMuscularEl.innerHTML = BodyMap.render({ valores: grupamentosTotais, titulo: 'Mapa Muscular Geral' });
+            if (grafVolEl) {
+                grafVolEl.innerHTML = NeonChart.bars(NeonChart.serieDias(porDia, 'vol'), {
+                    titulo: `Volume de Carga (${escapeHtml(alunoAtual.nome)})`,
+                    unit: 'kg',
+                    somar: true
+                });
             }
 
-            const barrasGrupos = document.getElementById('des-barras-grupos');
+            if (grafSeriesEl) {
+                grafSeriesEl.innerHTML = NeonChart.bars(NeonChart.serieDias(porDia, 'series'), {
+                    titulo: `Séries por Dia (${escapeHtml(alunoAtual.nome)})`,
+                    unit: 'séries',
+                    somar: true
+                });
+            }
+
+            const mapaValores = desModoGrupo === 'kg' ? grupamentosKg : grupamentosSeries;
+            const unitGrupo = desModoGrupo === 'kg' ? 'kg' : 'séries';
+            const subGrupoEl = document.getElementById('des-sub-grupamentos');
+            if (subGrupoEl) {
+                subGrupoEl.innerText = desModoGrupo === 'kg'
+                    ? `Tonelagem acumulada por grupamento • ${alunoAtual.nome} (${nivelTxt})`
+                    : `Séries executadas por grupamento • ${alunoAtual.nome} (${nivelTxt})`;
+            }
+
+            if (mapaMuscularEl) {
+                mapaMuscularEl.innerHTML = BodyMap.render({
+                    valores: grupamentosSeries,
+                    titulo: `Mapa Muscular • ${escapeHtml(alunoAtual.nome)}`
+                });
+            }
+
             if (barrasGrupos) {
-                const itens = Object.keys(grupamentosTotais).map(k => ({ label: k, value: grupamentosTotais[k] }));
-                barrasGrupos.innerHTML = NeonChart.hbars(itens, { titulo: 'Séries por Grupamento Muscular', unit: 'séries' });
+                const itens = Object.keys(mapaValores).map(k => ({ label: k, value: mapaValores[k] }));
+                barrasGrupos.innerHTML = itens.length
+                    ? NeonChart.hbars(itens, { titulo: `${desModoGrupo === 'kg' ? 'Carga (kg)' : 'Séries'} por Grupamento`, unit: unitGrupo })
+                    : `<p class="text-xs text-slate-500 text-center py-6">Nenhuma sessão registrada para ${escapeHtml(alunoAtual.nome)} no período selecionado.</p>`;
+            }
+
+            if (detalheEl) {
+                const ultimasSessoes = histPeriodo.slice().reverse().slice(0, 6);
+                detalheEl.innerHTML = `
+                    <div class="flex justify-between items-center border-b border-slate-800 pb-2">
+                        <div>
+                            <h3 class="font-bold text-xs text-af-orange uppercase tracking-wider">Últimas Sessões de ${escapeHtml(alunoAtual.nome)}</h3>
+                            <p class="text-[10px] text-slate-400">Nível: ${escapeHtml(nivelTxt)}${perfil.objetivo ? ' • Objetivo: ' + escapeHtml(perfil.objetivo) : ''}</p>
+                        </div>
+                        <button type="button" onclick="mudarAbaPrincipalAdmin('alunos'); abrirPainelPorId('${escapeHtml(alunoAtual.id)}')" class="text-[10px] bg-black border border-slate-700 hover:border-af-orange text-slate-200 px-2.5 py-1 rounded-lg font-bold">Abrir Ficha Completa →</button>
+                    </div>
+                    ${ultimasSessoes.length ? `
+                        <div class="space-y-2">
+                            ${ultimasSessoes.map(s => `
+                                <div class="bg-black/60 border border-slate-800 rounded-xl p-2.5 flex justify-between items-center text-xs">
+                                    <div>
+                                        <span class="font-bold text-slate-200 block">${escapeHtml(s.treinoNome || 'Treino')}</span>
+                                        <span class="text-[10px] text-slate-400">${new Date(s.data).toLocaleString('pt-BR')}</span>
+                                    </div>
+                                    <div class="text-right">
+                                        <span class="font-black text-af-orange block">${NeonChart.fmt(s.volume || 0)} kg</span>
+                                        <span class="text-[10px] text-slate-400">${s.qtdSeriesValidadas || 0} séries</span>
+                                    </div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    ` : `<p class="text-xs text-slate-500 text-center py-4">Sem treinos registrados neste período para ${escapeHtml(alunoAtual.nome)}.</p>`}
+                `;
+            }
+        }
+
+                // ===== PESQUISA DE SATISFAÇÃO (ADMIN) =====
+        function perguntasPadraoPesquisa() {
+            return [
+                { id: 'p_nota_geral', tipo: 'nota', texto: 'De 1 a 5, qual sua nota geral para os treinos dessa semana?' },
+                { id: 'p_cansaco', tipo: 'nota', texto: 'De 1 a 5, como está seu nível de energia e recuperação?' },
+                { id: 'p_evolucao', tipo: 'texto', texto: 'O que você mais gostou ou sentiu evolução nos treinos?' },
+                { id: 'p_ajuste', tipo: 'texto', texto: 'Tem algum exercício, dor ou ajuste que você gostaria de mudar?' }
+            ];
+        }
+
+        function obterPesquisaAlunoAtual() {
+            const pf = perfilAtual();
+            const ps = (pf && pf.pesquisaSatisfacao && typeof pf.pesquisaSatisfacao === 'object') ? pf.pesquisaSatisfacao : {};
+            const perguntas = (Array.isArray(ps.perguntas) && ps.perguntas.length) ? ps.perguntas : perguntasPadraoPesquisa();
+            return {
+                ativa: ps.ativa === true,
+                perguntas: perguntas,
+                ultimaResposta: ps.ultimaResposta || null
+            };
+        }
+
+        async function salvarPesquisaAlunoAtual(psObj) {
+            if (!alunoSelecionado) return false;
+            const pf = Object.assign({}, perfilAtual(), { pesquisaSatisfacao: psObj });
+            return await salvarPerfilAluno(pf);
+        }
+
+        function renderizarListaPerguntasAdmin(perguntas) {
+            const cont = document.getElementById('lista-perguntas-pesquisa-admin');
+            if (!cont) return;
+            if (!perguntas.length) {
+                cont.innerHTML = `<p class="text-[11px] text-slate-500 text-center py-2">Nenhuma pergunta adicionada.</p>`;
+                return;
+            }
+            cont.innerHTML = perguntas.map((p, idx) => `
+                <div class="item-pergunta-pesquisa bg-slate-900/70 border border-slate-800 rounded-xl p-2.5 space-y-1.5" data-id="${escapeHtml(p.id || ('p_' + idx))}">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-[10px] font-black uppercase tracking-wider ${p.tipo === 'nota' ? 'text-af-orange' : 'text-sky-400'}">
+                            ${p.tipo === 'nota' ? '⭐ Nota (1 a 5)' : '💬 Texto livre'}
+                        </span>
+                        <div class="flex items-center gap-1.5">
+                            <select class="tipo-pergunta-pesquisa bg-black border border-slate-700 rounded-lg px-2 py-0.5 text-[10px] text-slate-200 font-bold">
+                                <option value="nota" ${p.tipo === 'nota' ? 'selected' : ''}>Nota 1–5</option>
+                                <option value="texto" ${p.tipo === 'texto' ? 'selected' : ''}>Texto</option>
+                            </select>
+                            <button type="button" onclick="removerPerguntaPesquisaAdmin(${idx})" class="text-[10px] bg-black border border-slate-800 text-rose-400 px-2 py-0.5 rounded-lg font-bold" title="Remover">✕</button>
+                        </div>
+                    </div>
+                    <input type="text" value="${escapeHtml(p.texto || '')}" placeholder="Digite a pergunta..." class="texto-pergunta-pesquisa w-full bg-black border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:border-af-orange focus:outline-none">
+                </div>
+            `).join('');
+        }
+
+        function lerPerguntasDoFormularioAdmin() {
+            const itens = Array.from(document.querySelectorAll('#lista-perguntas-pesquisa-admin .item-pergunta-pesquisa'));
+            return itens.map((el, idx) => ({
+                id: el.getAttribute('data-id') || ('p_' + Date.now() + '_' + idx),
+                tipo: el.querySelector('.tipo-pergunta-pesquisa')?.value === 'nota' ? 'nota' : 'texto',
+                texto: (el.querySelector('.texto-pergunta-pesquisa')?.value || '').trim()
+            })).filter(p => p.texto !== '');
+        }
+
+        function renderizarPainelPesquisaAdmin() {
+            const badge = document.getElementById('badge-status-pesquisa-admin');
+            const btnToggle = document.getElementById('btn-toggle-pesquisa-admin');
+            const boxResp = document.getElementById('box-resposta-pesquisa-admin');
+            const dataResp = document.getElementById('data-resposta-pesquisa-admin');
+            if (!badge || !btnToggle || !boxResp) return;
+
+            const ps = obterPesquisaAlunoAtual();
+            renderizarListaPerguntasAdmin(ps.perguntas);
+
+            if (ps.ativa) {
+                badge.innerText = 'Ativa no app do aluno';
+                badge.className = 'text-[10px] font-bold px-2.5 py-1 rounded-full bg-emerald-950/70 border border-emerald-500/50 text-emerald-300';
+                btnToggle.innerText = '⏸️ Desativar Pesquisa do Aluno';
+                btnToggle.className = 'flex-1 bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/40 font-black py-2.5 rounded-xl text-xs transition-all';
+            } else {
+                badge.innerText = 'Inativa';
+                badge.className = 'text-[10px] font-bold px-2.5 py-1 rounded-full bg-slate-900 border border-slate-700 text-slate-400';
+                btnToggle.innerText = '🚀 Lançar Pesquisa para o Aluno';
+                btnToggle.className = 'flex-1 bg-af-orange hover:bg-orange-600 text-black font-black py-2.5 rounded-xl text-xs shadow-md transition-all';
+            }
+
+            if (ps.ultimaResposta && Array.isArray(ps.ultimaResposta.respostas) && ps.ultimaResposta.respostas.length) {
+                boxResp.classList.remove('hidden');
+                const dt = ps.ultimaResposta.data ? new Date(ps.ultimaResposta.data).toLocaleString('pt-BR') : '';
+                if (dataResp) dataResp.innerText = dt ? `Respondida em ${dt}` : 'Pronta para download';
+            } else {
+                boxResp.classList.add('hidden');
+            }
+        }
+
+        function adicionarPerguntaPesquisaAdmin(tipo) {
+            const atuais = lerPerguntasDoFormularioAdmin();
+            atuais.push({
+                id: 'p_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                tipo: tipo === 'nota' ? 'nota' : 'texto',
+                texto: ''
+            });
+            renderizarListaPerguntasAdmin(atuais);
+        }
+
+        function removerPerguntaPesquisaAdmin(idx) {
+            const itens = Array.from(document.querySelectorAll('#lista-perguntas-pesquisa-admin .item-pergunta-pesquisa'));
+            const atuais = itens.map((el, i) => ({
+                id: el.getAttribute('data-id') || ('p_' + i),
+                tipo: el.querySelector('.tipo-pergunta-pesquisa')?.value === 'nota' ? 'nota' : 'texto',
+                texto: (el.querySelector('.texto-pergunta-pesquisa')?.value || '').trim()
+            }));
+            atuais.splice(idx, 1);
+            renderizarListaPerguntasAdmin(atuais);
+        }
+
+        async function salvarPerguntasPesquisaAdmin() {
+            const perguntas = lerPerguntasDoFormularioAdmin();
+            if (!perguntas.length) {
+                alert('Adicione pelo menos uma pergunta antes de salvar.');
+                return;
+            }
+            const ps = obterPesquisaAlunoAtual();
+            ps.perguntas = perguntas;
+            if (await salvarPesquisaAlunoAtual(ps)) {
+                renderizarPainelPesquisaAdmin();
+                alert('Perguntas da pesquisa salvas!');
+            }
+        }
+
+        async function alternarAtivacaoPesquisaAdmin() {
+            const ps = obterPesquisaAlunoAtual();
+            const perguntasForm = lerPerguntasDoFormularioAdmin();
+            if (perguntasForm.length) ps.perguntas = perguntasForm;
+
+            if (!ps.ativa && !ps.perguntas.length) {
+                alert('Adicione pelo menos uma pergunta antes de lançar a pesquisa.');
+                return;
+            }
+            ps.ativa = !ps.ativa;
+            if (await salvarPesquisaAlunoAtual(ps)) {
+                renderizarPainelPesquisaAdmin();
+                alert(ps.ativa ? 'Pesquisa lançada! Ela já vai aparecer no app do aluno.' : 'Pesquisa desativada.');
+            }
+        }
+
+        function baixarRelatorioPesquisaTxt() {
+            if (!alunoSelecionado) return;
+            const ps = obterPesquisaAlunoAtual();
+            const resp = ps.ultimaResposta;
+            if (!resp || !Array.isArray(resp.respostas) || !resp.respostas.length) {
+                alert('Nenhuma resposta disponível para baixar.');
+                return;
+            }
+
+            const dataObj = resp.data ? new Date(resp.data) : new Date();
+            const dataFmt = dataObj.toLocaleString('pt-BR');
+            const dataArq = `${dataObj.getFullYear()}-${String(dataObj.getMonth() + 1).padStart(2, '0')}-${String(dataObj.getDate()).padStart(2, '0')}`;
+            const nomeLimpo = String(alunoSelecionado.nome || 'aluno')
+                .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+                .replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '').toLowerCase() || 'aluno';
+
+            const linhas = [
+                '==================================================',
+                '  AF PRO - PESQUISA DE SATISFAÇÃO DO ALUNO',
+                '==================================================',
+                `Aluno: ${alunoSelecionado.nome}`,
+                `Data da resposta: ${dataFmt}`,
+                '--------------------------------------------------',
+                ''
+            ];
+
+            resp.respostas.forEach((item, i) => {
+                linhas.push(`${i + 1}. ${item.pergunta}`);
+                const val = item.tipo === 'nota' ? `${item.resposta}/5` : (item.resposta || '(sem resposta)');
+                linhas.push(`   Resposta: ${val}`);
+                linhas.push('');
+            });
+
+            linhas.push('==================================================');
+            const conteudo = linhas.join('\n');
+            const blob = new Blob([conteudo], { type: 'text/plain;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `pesquisa_${nomeLimpo}_${dataArq}.txt`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        async function limparRespostaPesquisaDoApp() {
+            if (!alunoSelecionado) return;
+            if (!confirm('Deseja limpar esta resposta do app? Certifique-se de que já baixou o arquivo .txt antes.')) return;
+            const ps = obterPesquisaAlunoAtual();
+            ps.ultimaResposta = null;
+            if (await salvarPesquisaAlunoAtual(ps)) {
+                renderizarPainelPesquisaAdmin();
+                alert('Resposta removida do app com sucesso!');
             }
         }
 

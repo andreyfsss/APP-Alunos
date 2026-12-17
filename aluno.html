@@ -15,10 +15,10 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <style>
         body { background-color: #050505; -webkit-text-size-adjust: 100%; }
-        .bg-af-card { background: rgba(255,255,255,.035); backdrop-filter: blur(14px); border: 1px solid rgba(255,106,0,.17); }
-        .text-af-orange { color: #FF6A00; }
-        .bg-af-orange { background-color: #FF6A00; }
-        .border-af-orange { border-color: #FF6A00; }
+        .bg-af-card { background: rgba(255,255,255,.035); backdrop-filter: blur(14px); border: 1px solid rgba(201,123,78,.14); }
+        .text-af-orange { color: #d18b5c; }
+        .bg-af-orange { background-color: #b87346; }
+        .border-af-orange { border-color: #a86840; }
         .badge-metodo-clicavel {
             display: inline-flex;
             align-items: center;
@@ -27,17 +27,17 @@
             font-weight: 900;
             letter-spacing: 0.08em;
             text-transform: uppercase;
-            color: #FF6A00;
-            background-color: rgba(67, 20, 7, 0.65);
-            border: 1px solid rgba(234, 88, 12, 0.45);
+            color: #d18b5c;
+            background-color: rgba(38, 25, 18, 0.72);
+            border: 1px solid rgba(168, 104, 64, 0.35);
             border-radius: 0.375rem;
             padding: 0.25rem 0.55rem;
             cursor: pointer;
             transition: all 0.15s ease;
         }
         .badge-metodo-clicavel:hover {
-            border-color: #FF6A00;
-            background-color: rgba(124, 45, 18, 0.65);
+            border-color: #d18b5c;
+            background-color: rgba(56, 36, 24, 0.75);
         }
         #card-cronometro {
             position: fixed;
@@ -60,7 +60,7 @@
         <!-- TOPO / IDENTIFICAÇÃO + ENGRENAGEM DE LAYOUT -->
         <div class="bg-af-card rounded-2xl p-4 flex justify-between items-center shadow-lg">
             <div>
-                <span class="text-[10px] font-black text-af-orange tracking-widest bg-orange-950/60 px-2 py-0.5 rounded border border-orange-600/40 uppercase">Área do Aluno</span>
+                <span class="text-[10px] font-black text-af-orange tracking-widest bg-stone-900/80 px-2 py-0.5 rounded border border-stone-700/70 uppercase">Área do Aluno</span>
                 <h1 id="aluno-nome-topo" class="text-xl font-black text-white mt-1">Carregando...</h1>
             </div>
             <div class="flex items-center gap-1.5">
@@ -71,9 +71,9 @@
         </div>
 
         <!-- TELA DE ACESSO POR TOKEN -->
-        <div id="sec-pedir-token" class="hidden bg-af-card rounded-2xl p-5 space-y-3.5 shadow-xl border border-af-orange/30">
+        <div id="sec-pedir-token" class="hidden bg-af-card rounded-2xl p-5 space-y-3.5 shadow-xl border border-stone-800/90">
             <div class="space-y-1">
-                <span class="text-[10px] font-black text-af-orange tracking-widest bg-orange-950/60 px-2 py-0.5 rounded border border-orange-600/40 uppercase">Primeiro Acesso / Tela Inicial</span>
+                <span class="text-[10px] font-black text-af-orange tracking-widest bg-stone-900/80 px-2 py-0.5 rounded border border-stone-700/70 uppercase">Primeiro Acesso / Tela Inicial</span>
                 <h2 class="text-base font-black text-white pt-1">Informe seu token de aluno</h2>
                 <p class="text-xs text-slate-400 leading-relaxed">
                     Cole abaixo o código (token) enviado pelo seu personal. Ele ficará salvo automaticamente neste celular para os próximos acessos.
@@ -86,7 +86,7 @@
                 <p id="erro-token-manual" class="hidden text-[11px] text-rose-400 font-bold"></p>
             </div>
 
-            <button id="btn-confirmar-token" onclick="confirmarTokenManual()" class="w-full bg-af-orange hover:bg-orange-600 text-black font-black py-3 rounded-xl text-xs uppercase tracking-wider shadow-lg">
+            <button id="btn-confirmar-token" onclick="confirmarTokenManual()" class="w-full bg-af-orange hover:bg-[#a6663c] text-black font-black py-3 rounded-xl text-xs uppercase tracking-wider shadow-lg">
                 Salvar e Acessar Treinos →
             </button>
         </div>
@@ -104,6 +104,19 @@
 
         <!-- LISTA DE DIVISÕES DE TREINO -->
         <div id="sec-lista-treinos" class="space-y-3">
+            <!-- CAIXINHA DA PESQUISA DE SATISFAÇÃO (aparece só quando o personal ativar) -->
+            <div id="card-pesquisa-satisfacao-aluno" class="hidden bg-af-card rounded-2xl p-4 space-y-3 shadow-xl border border-af-orange/50">
+                <div class="flex items-start justify-between gap-2">
+                    <div>
+                        <span class="text-[10px] font-black text-af-orange uppercase tracking-wider bg-stone-900/80 px-2 py-0.5 rounded border border-stone-700/70">📝 Feedback da Semana</span>
+                        <h3 class="text-sm font-black text-white mt-1.5">Como foram seus treinos?</h3>
+                        <p class="text-[11px] text-slate-400 leading-snug">Leva menos de 1 minuto e ajuda o Andrey a ajustar seu plano.</p>
+                    </div>
+                </div>
+                <div id="container-perguntas-pesquisa-aluno" class="space-y-3 pt-1"></div>
+                <button type="button" id="btn-enviar-pesquisa-aluno" onclick="enviarPesquisaSatisfacaoAluno()" class="w-full bg-af-orange hover:bg-[#a6663c] text-black font-black py-2.5 rounded-xl text-xs uppercase tracking-wider shadow-lg transition-all">Enviar Respostas ✓</button>
+            </div>
+
             <h2 class="font-bold text-xs uppercase tracking-wider text-slate-400 px-1">Selecione o Treino de Hoje</h2>
             <div id="container-divisoes-aluno" class="space-y-2.5">
                 <p class="text-xs text-slate-500 text-center py-8">Carregando divisões de treino...</p>
@@ -177,7 +190,7 @@
                     </div>
                 </div>
 
-                <button onclick="fecharResumoTreino()" class="w-full bg-af-orange hover:bg-orange-600 text-black font-black py-3 rounded-xl text-xs uppercase tracking-wider shadow-lg">
+                <button onclick="fecharResumoTreino()" class="w-full bg-af-orange hover:bg-[#a6663c] text-black font-black py-3 rounded-xl text-xs uppercase tracking-wider shadow-lg">
                     Concluir e Voltar ao Início ✓
                 </button>
             </div>
@@ -536,6 +549,7 @@
                 ocultarTelaPedirToken();
                 renderizarDivisoesAluno();
                 renderizarCalendarioFrequencia();
+                renderizarPesquisaSatisfacaoAluno();
             } catch (err) {
                 try { localStorage.removeItem(STORAGE_TOKEN_ALUNO_KEY); } catch (e) {}
                 mostrarTelaPedirToken('Token não encontrado. Verifique se copiou corretamente e tente novamente.');
@@ -645,7 +659,7 @@
                 return;
             }
             container.innerHTML = treinos.map(t => `
-                <div onclick="iniciarTreino('${t.id}')" class="bg-af-card hover:border-af-orange/60 p-4 rounded-2xl flex justify-between items-center cursor-pointer transition-all shadow-md">
+                <div onclick="iniciarTreino('${t.id}')" class="bg-af-card hover:border-[#a86840]/60 p-4 rounded-2xl flex justify-between items-center cursor-pointer transition-all shadow-md">
                     <div>
                         <h3 class="font-bold text-sm text-slate-100">${escapeHtml(t.nome)}</h3>
                         <p class="text-[10px] text-slate-400">${t.exercicios ? t.exercicios.length : 0} exercício(s) prescrito(s)</p>
@@ -776,10 +790,10 @@
                         <span>${isExpandido ? '▲' : '▼'}</span>
                     </button>
                     ${isExpandido ? `
-                        <div class="bg-orange-950/35 border border-af-orange/40 rounded-xl p-2.5 text-[11px] text-orange-100 leading-snug space-y-1">
+                        <div class="bg-stone-900/70 border border-stone-700/80 rounded-xl p-2.5 text-[11px] text-stone-300 leading-snug space-y-1">
                             <strong class="text-af-orange block uppercase text-[10px]">${escapeHtml(info.titulo)}</strong>
                             <div>${escapeHtml(info.descricao)}</div>
-                            ${info.extra ? `<div class="text-[10px] text-amber-300/90 font-medium">${escapeHtml(info.extra)}</div>` : ''}
+                            ${info.extra ? `<div class="text-[10px] text-stone-400 font-medium">${escapeHtml(info.extra)}</div>` : ''}
                         </div>
                     ` : ''}
                 </div>
@@ -801,10 +815,10 @@
                 const placeholderCarga = d === 1 && sugestao20 ? `~${sugestao20} kg (-20%)` : 'kg';
 
                 linhasDrops += `
-                    <div class="bg-black/75 border border-orange-500/30 rounded-xl p-2.5 space-y-2">
+                    <div class="bg-black/75 border border-stone-800/80 rounded-xl p-2.5 space-y-2">
                         <div class="flex items-center justify-between">
                             <span class="text-[10px] font-black uppercase tracking-wider text-af-orange">↳ Sub-bloco Drop ${d}${semCargaDrop ? '' : ' (Reduzir ~20%)'}</span>
-                            ${d === 1 && sugestao20 && !semCargaDrop ? `<span class="text-[9px] text-amber-300 font-bold">Sugestão: ${sugestao20} kg</span>` : ''}
+                            ${d === 1 && sugestao20 && !semCargaDrop ? `<span class="text-[9px] text-stone-300 font-bold">Sugestão: ${sugestao20} kg</span>` : ''}
                         </div>
                         <div class="grid ${semCargaDrop ? 'grid-cols-1' : 'grid-cols-2'} gap-2">
                             ${semCargaDrop ? '' : `<div>
@@ -1159,9 +1173,9 @@
                             </div>
 
                             ${s.observacao && String(s.observacao).trim() ? `
-                                <div class="bg-amber-950/35 border border-amber-500/40 rounded-xl px-2.5 py-2 text-[11px] text-amber-200 leading-snug flex items-start gap-1.5">
+                                <div class="bg-stone-900/75 border border-stone-700/80 rounded-xl px-2.5 py-2 text-[11px] text-stone-300 leading-snug flex items-start gap-1.5">
                                     <span class="shrink-0">📝</span>
-                                    <span><strong class="text-amber-400 uppercase text-[10px] mr-1">Obs:</strong>${escapeHtml(String(s.observacao).trim())}</span>
+                                    <span><strong class="text-[#d18b5c] uppercase text-[10px] mr-1">Obs:</strong>${escapeHtml(String(s.observacao).trim())}</span>
                                 </div>
                             ` : ''}
 
@@ -1192,11 +1206,11 @@
                 }
 
                 return `
-                    <div class="bg-af-card rounded-2xl p-4 space-y-3 shadow-lg ${conjAtual ? 'border-l-4 border-l-amber-400' : ''}">
+                    <div class="bg-af-card rounded-2xl p-4 space-y-3 shadow-lg ${conjAtual ? 'border-l-4 border-l-[#a86840]' : ''}">
                         <div class="border-b border-slate-800 pb-2">
                             <div class="flex flex-wrap items-center gap-1.5">
                                 <span class="text-[10px] font-bold text-af-orange uppercase tracking-wider">${escapeHtml(ex.musculo)} • ${escapeHtml(ex.equipamento)}</span>
-                                ${conjAtual ? `<span class="text-[9px] bg-amber-950 text-amber-300 border border-amber-700/60 px-1.5 py-0.5 rounded font-black">🔗 ${escapeHtml(conjAtual)}</span>` : ''}
+                                ${conjAtual ? `<span class="text-[9px] bg-stone-900 text-stone-300 border border-stone-700 px-1.5 py-0.5 rounded font-black">🔗 ${escapeHtml(conjAtual)}</span>` : ''}
                             </div>
                             <h3 class="font-black text-base text-white">${escapeHtml(ex.nome)}</h3>
                         </div>
@@ -1218,7 +1232,7 @@
             document.getElementById('lista-opcoes-rpe').innerHTML = OPCOES_RPE.map(op => {
                 const selecionado = String(atual) === String(op.val);
                 return `
-                    <button type="button" onclick="selecionarRpe(${op.val})" class="w-full text-left p-2.5 rounded-xl border transition-all flex items-center gap-2.5 ${selecionado ? 'bg-af-orange/20 border-af-orange text-white' : 'bg-black/75 border-slate-800 text-slate-300 hover:border-af-orange/60'}">
+                    <button type="button" onclick="selecionarRpe(${op.val})" class="w-full text-left p-2.5 rounded-xl border transition-all flex items-center gap-2.5 ${selecionado ? 'bg-[#b87346]/20 border-af-orange text-white' : 'bg-black/75 border-slate-800 text-slate-300 hover:border-[#a86840]/60'}">
                         <span class="w-7 h-7 shrink-0 rounded-lg ${selecionado ? 'bg-af-orange text-black' : 'bg-slate-900 text-af-orange border border-slate-800'} font-black text-xs flex items-center justify-center">${op.val}</span>
                         <span class="text-[11px] leading-snug">${escapeHtml(op.texto)}</span>
                     </button>
@@ -1581,6 +1595,104 @@
         }
 
         function escapeHtml(t) { return String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+                // ===== PESQUISA DE SATISFAÇÃO (ALUNO) =====
+        let respostasPesquisaAluno = {};
+
+        function renderizarPesquisaSatisfacaoAluno() {
+            const card = document.getElementById('card-pesquisa-satisfacao-aluno');
+            const cont = document.getElementById('container-perguntas-pesquisa-aluno');
+            if (!card || !cont) return;
+
+            const pf = (alunoDados && alunoDados.perfil && typeof alunoDados.perfil === 'object') ? alunoDados.perfil : {};
+            const ps = pf.pesquisaSatisfacao;
+
+            if (!ps || ps.ativa !== true || !Array.isArray(ps.perguntas) || !ps.perguntas.length) {
+                card.classList.add('hidden');
+                return;
+            }
+
+            card.classList.remove('hidden');
+            cont.innerHTML = ps.perguntas.map((p, idx) => {
+                const pid = String(p.id || ('p_' + idx));
+                const valAtual = respostasPesquisaAluno[pid] ?? '';
+                if (p.tipo === 'nota') {
+                    const botoes = [1, 2, 3, 4, 5].map(n => {
+                        const ativo = String(valAtual) === String(n);
+                        return `<button type="button" onclick="selecionarNotaPesquisaAluno('${escapeHtml(pid)}', ${n})" class="flex-1 py-2 rounded-xl font-black text-xs border transition-all ${ativo ? 'bg-af-orange text-black border-af-orange shadow-md' : 'bg-black/80 text-slate-300 border-slate-800 hover:border-af-orange/60'}">${n}</button>`;
+                    }).join('');
+                    return `
+                        <div class="space-y-1.5">
+                            <label class="block text-xs font-bold text-slate-200 leading-snug">${idx + 1}. ${escapeHtml(p.texto)}</label>
+                            <div class="flex gap-1.5">${botoes}</div>
+                        </div>
+                    `;
+                }
+                return `
+                    <div class="space-y-1.5">
+                        <label class="block text-xs font-bold text-slate-200 leading-snug">${idx + 1}. ${escapeHtml(p.texto)}</label>
+                        <textarea rows="2" oninput="respostasPesquisaAluno['${escapeHtml(pid)}'] = this.value" placeholder="Escreva aqui..." class="w-full bg-black border border-slate-800 rounded-xl px-3 py-2 text-white text-xs focus:border-af-orange focus:outline-none">${escapeHtml(valAtual)}</textarea>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function selecionarNotaPesquisaAluno(pid, nota) {
+            respostasPesquisaAluno[pid] = String(nota);
+            renderizarPesquisaSatisfacaoAluno();
+        }
+
+        async function enviarPesquisaSatisfacaoAluno() {
+            if (!alunoDados) return;
+            const pf = (alunoDados.perfil && typeof alunoDados.perfil === 'object') ? Object.assign({}, alunoDados.perfil) : {};
+            const ps = pf.pesquisaSatisfacao;
+            if (!ps || !Array.isArray(ps.perguntas) || !ps.perguntas.length) return;
+
+            // Valida se todas as perguntas de nota foram respondidas
+            for (let i = 0; i < ps.perguntas.length; i++) {
+                const p = ps.perguntas[i];
+                const pid = String(p.id || ('p_' + i));
+                if (p.tipo === 'nota' && !respostasPesquisaAluno[pid]) {
+                    alert(`Por favor, escolha uma nota de 1 a 5 na pergunta ${i + 1}.`);
+                    return;
+                }
+            }
+
+            const btn = document.getElementById('btn-enviar-pesquisa-aluno');
+            if (btn) { btn.disabled = true; btn.innerText = 'Enviando...'; }
+
+            const respostasFormatadas = ps.perguntas.map((p, i) => {
+                const pid = String(p.id || ('p_' + i));
+                return {
+                    id: pid,
+                    tipo: p.tipo === 'nota' ? 'nota' : 'texto',
+                    pergunta: p.texto,
+                    resposta: String(respostasPesquisaAluno[pid] ?? '').trim()
+                };
+            });
+
+            const novoPs = Object.assign({}, ps, {
+                ativa: false,
+                ultimaResposta: {
+                    data: new Date().toISOString(),
+                    respostas: respostasFormatadas
+                }
+            });
+            pf.pesquisaSatisfacao = novoPs;
+
+            try {
+                const { error } = await supabaseClient.from('alunos').update({ perfil: pf }).eq('id', alunoDados.id);
+                if (error) throw error;
+                alunoDados.perfil = pf;
+                respostasPesquisaAluno = {};
+                renderizarPesquisaSatisfacaoAluno();
+                alert('Obrigado pelo feedback! Suas respostas foram enviadas para o Andrey.');
+            } catch (err) {
+                alert('Erro ao enviar respostas: ' + err.message);
+            } finally {
+                if (btn) { btn.disabled = false; btn.innerText = 'Enviar Respostas ✓'; }
+            }
+        }
 
         window.onload = () => {
             const params = new URLSearchParams(window.location.search);
